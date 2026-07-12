@@ -103,6 +103,14 @@ constexpr auto kPreloadedScreensCount = 4;
 constexpr auto kPreloadIfLessThanScreens = 2;
 constexpr auto kPreloadedScreensCountFull
 	= kPreloadedScreensCount + 1 + kPreloadedScreensCount;
+
+// Preload Control
+// The number of screens below the visible area to preload media for.
+constexpr auto kMediaPreloadScreensBelow = 3;
+// The number of screens above the visible area to unload heavy parts for.
+constexpr auto kHeavyPartsScreensAbove = 2;
+// The number of screens below the visible area to unload heavy parts for.
+constexpr auto kHeavyPartsScreensBelow = 5;
 constexpr auto kClearUserpicsAfter = 50;
 
 [[nodiscard]] std::unique_ptr<TranslateTracker> MaybeTranslateTracker(
@@ -1182,6 +1190,14 @@ void ListWidget::visibleTopBottomUpdated(
 		_userpicsCache = std::move(_userpics);
 	}
 
+	const auto visibleHeight = _visibleBottom - _visibleTop;
+	const auto heavyFrom = _visibleTop
+		- kHeavyPartsScreensAbove * visibleHeight;
+	const auto heavyTill = _visibleBottom
+		+ kHeavyPartsScreensBelow * visibleHeight;
+	session().data().unloadHeavyViewParts(this, heavyFrom, heavyTill);
+	preloadNearbyMedia();
+
 	if (initializing) {
 		checkUnreadBarCreation();
 	}
@@ -1203,6 +1219,26 @@ void ListWidget::visibleTopBottomUpdated(
 
 void ListWidget::applyUpdatedScrollState() {
 	checkMoveToOtherViewer();
+}
+
+void ListWidget::preloadNearbyMedia() {
+	if (_items.empty() || _visibleTop >= _visibleBottom) {
+		return;
+	}
+	const auto visibleHeight = _visibleBottom - _visibleTop;
+	const auto from = _visibleTop;
+	const auto till = _visibleBottom
+		+ kMediaPreloadScreensBelow * visibleHeight;
+	for (const auto &view : _items) {
+		const auto top = itemTop(view);
+		if (top >= till) {
+			break;
+		} else if (top + view->height() <= from) {
+			continue;
+		} else if (const auto media = view->media()) {
+			media->preloadData();
+		}
+	}
 }
 
 void ListWidget::updateVisibleTopItem() {

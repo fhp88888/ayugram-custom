@@ -163,6 +163,11 @@ void Photo::dataMediaCreated() const {
 	togglePollingStory(true);
 }
 
+void Photo::preloadData() const {
+	ensureDataMediaCreated();
+	_dataMedia->automaticLoad(_realParent->fullId(), _parent->data());
+}
+
 bool Photo::hasHeavyPart() const {
 	return (_spoiler && _spoiler->animation) || _streamed || _dataMedia;
 }

@@ -317,6 +317,8 @@ private:
 		}
 	}
 
+	void preloadNearbyMedia(int visibleAreaHeight);
+
 	// This function finds all userpics on the left that are displayed and calls template method
 	// for each found userpic (from the top to the bottom) using enumerateItems() method.
 	//

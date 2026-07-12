@@ -104,6 +104,7 @@ public:
 
 	void stopAnimation() override;
 	void checkAnimation() override;
+	void preloadData() const override;
 	bool hasHeavyPart() const override;
 	void unloadHeavyPart() override;
 

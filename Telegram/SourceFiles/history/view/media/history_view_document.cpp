@@ -1091,6 +1091,13 @@ void Document::ensureDataMediaCreated() const {
 	history()->owner().registerHeavyViewPart(_parent);
 }
 
+void Document::preloadData() const {
+	ensureDataMediaCreated();
+	if (!_dataMedia->canBePlayed()) {
+		_dataMedia->automaticLoad(_realParent->fullId(), _realParent);
+	}
+}
+
 bool Document::downloadInCorner() const {
 	return _data->isAudioFile()
 		&& _realParent->allowsForward()

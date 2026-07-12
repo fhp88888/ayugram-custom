@@ -95,6 +95,7 @@ public:
 	}
 	bool isReadyForOpen() const override;
 
+	void preloadData() const override;
 	bool hasHeavyPart() const override;
 	void unloadHeavyPart() override;
 	bool enforceBubbleWidth() const override;

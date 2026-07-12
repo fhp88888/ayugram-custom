@@ -913,6 +913,12 @@ void GroupedMedia::checkAnimation() {
 	}
 }
 
+void GroupedMedia::preloadData() const {
+	for (const auto &part : _parts) {
+		part.content->preloadData();
+	}
+}
+
 bool GroupedMedia::hasHeavyPart() const {
 	for (const auto &part : _parts) {
 		if (!part.cache.isNull() || part.content->hasHeavyPart()) {

@@ -138,7 +138,15 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 namespace {
 
 constexpr auto kScrollDateHideTimeout = 800;
-constexpr auto kUnloadHeavyPartsPages = 2;
+
+// Preload Control
+// The number of pages below the visible area to preload media for.
+constexpr auto kMediaPreloadPagesBelow = 3;
+// The number of pages above the visible area to unload heavy parts for.
+constexpr auto kUnloadHeavyPartsPagesAbove = 2;
+// The number of pages below the visible area to unload heavy parts for.
+constexpr auto kUnloadHeavyPartsPagesBelow = 5;
+
 constexpr auto kClearUserpicsAfter = 50;
 
 // Helper binary search for an item in a list that is not completely
@@ -959,6 +967,40 @@ void HistoryInner::enumerateItemsInHistory(History *history, int historytop, Met
 			itemIndex = block->messages.size() - 1;
 		}
 	}
+}
+
+void HistoryInner::preloadNearbyMedia(int visibleAreaHeight) {
+	const auto from = _visibleAreaTop;
+	const auto till = _visibleAreaBottom
+		+ kMediaPreloadPagesBelow * visibleAreaHeight;
+	const auto preload = [&](History *history, int historytop) {
+		if (historytop < 0 || history->isEmpty()) {
+			return;
+		}
+		for (const auto &block : history->blocks) {
+			const auto blocktop = historytop + block->y();
+			const auto blockbottom = blocktop + block->height();
+			if (blocktop >= till) {
+				break;
+			} else if (blockbottom <= from) {
+				continue;
+			}
+			for (const auto &message : block->messages) {
+				const auto itemtop = blocktop + message->y();
+				if (itemtop >= till) {
+					break;
+				} else if (itemtop + message->height() <= from) {
+					continue;
+				} else if (const auto media = message->media()) {
+					media->preloadData();
+				}
+			}
+		}
+	};
+	if (_migrated) {
+		preload(_migrated, migratedTop());
+	}
+	preload(_history, historyTop());
 }
 
 bool HistoryInner::canHaveFromUserpics() const {
@@ -4025,10 +4067,13 @@ void HistoryInner::visibleAreaUpdated(int top, int bottom) {
 		_userpicsCache = std::move(_userpics);
 	}
 
+	preloadNearbyMedia(visibleAreaHeight);
+
 	// Unload lottie animations.
-	const auto pages = kUnloadHeavyPartsPages;
-	const auto from = _visibleAreaTop - pages * visibleAreaHeight;
-	const auto till = _visibleAreaBottom + pages * visibleAreaHeight;
+	const auto from = _visibleAreaTop
+		- kUnloadHeavyPartsPagesAbove * visibleAreaHeight;
+	const auto till = _visibleAreaBottom
+		+ kUnloadHeavyPartsPagesBelow * visibleAreaHeight;
 	session().data().unloadHeavyViewParts(_elementDelegate, from, till);
 	if (_migratedElementDelegate) {
 		session().data().unloadHeavyViewParts(

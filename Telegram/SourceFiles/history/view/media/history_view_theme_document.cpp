@@ -322,6 +322,14 @@ void ThemeDocument::ensureDataMediaCreated() const {
 	_parent->history()->owner().registerHeavyViewPart(_parent);
 }
 
+void ThemeDocument::preloadData() const {
+	if (!_data) {
+		return;
+	}
+	ensureDataMediaCreated();
+	_dataMedia->automaticLoad(_realParent->fullId(), _parent->data());
+}
+
 bool ThemeDocument::checkGoodThumbnail() const {
 	return _data && (!_data->hasThumbnail() || !_data->isPatternWallPaper());
 }

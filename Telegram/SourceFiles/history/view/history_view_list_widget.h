@@ -720,6 +720,7 @@ private:
 		not_null<const Element*> view) const;
 	void checkUnreadBarCreation(bool markLastAsRead = false);
 	void applyUpdatedScrollState();
+	void preloadNearbyMedia();
 	void scrollToAnimationCallback(FullMsgId attachToId, int relativeTo);
 	void startItemRevealAnimations();
 	void revealItemsCallback();

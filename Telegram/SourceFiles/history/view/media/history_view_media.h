@@ -383,6 +383,8 @@ public:
 		return false;
 	}
 
+	virtual void preloadData() const {
+	}
 	virtual bool hasHeavyPart() const {
 		return false;
 	}
