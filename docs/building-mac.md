@@ -31,3 +31,7 @@ Go to ***BuildPath*/tdesktop/Telegram** and run
     ./configure.sh -D TDESKTOP_API_ID=2040 -D TDESKTOP_API_HASH=b18441a1ff607e10a989891a5462e627
 
 Then launch Xcode, open ***BuildPath*/tdesktop/out/Telegram.xcodeproj** and build for Debug / Release.
+
+run the cmd below will use Xcode to build it
+
+    xcodebuild -project ./tdesktop/out/Telegram.xcodeproj -scheme Telegram -configuration Debug build
