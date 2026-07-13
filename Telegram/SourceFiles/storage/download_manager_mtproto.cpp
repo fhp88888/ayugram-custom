@@ -32,6 +32,9 @@ constexpr auto kMaxTrackedSuccesses = kRetryAddSessionSuccesses
 constexpr auto kRemoveSessionAfterTimeouts = 4;
 constexpr auto kResetDownloadPrioritiesTimeout = crl::time(200);
 constexpr auto kBadRequestDurationThreshold = 8 * crl::time(1000);
+constexpr auto kSlowSessionEvictTimeout = 30 * crl::time(1000);
+constexpr auto kSlowSessionMinRequests = 3;
+constexpr auto kSlowSessionMinDuration = crl::time(1000);
 
 // Each (session remove by timeouts) we wait for time:
 // kRetryAddSessionTimeout * max(removesCount, kMaxTrackedSessionRemoves)
@@ -120,7 +123,8 @@ DownloadManagerMtproto::DcBalanceData::DcBalanceData()
 DownloadManagerMtproto::DownloadManagerMtproto(not_null<ApiWrap*> api)
 : _api(api)
 , _resetGenerationTimer([=] { resetGeneration(); })
-, _killSessionsTimer([=] { killSessions(); }) {
+, _killSessionsTimer([=] { killSessions(); })
+, _evictSlowSessionsTimer([=] { evictSlowSessions(); }) {
 	_api->instance().restartsByTimeout(
 	) | rpl::filter([](MTP::ShiftedDcId shiftedDcId) {
 		return MTP::isDownloadDcId(shiftedDcId);
@@ -182,12 +186,12 @@ bool DownloadManagerMtproto::trySendNextPart(MTP::DcId dcId, Queue &queue) {
 	const auto &sessions = balanceData.sessions;
 	const auto bestIndex = [&] {
 		const auto proj = [](const DcSessionBalanceData &data) {
-			return (data.requested < data.maxWaitedAmount)
+			return (!data.draining && data.requested < data.maxWaitedAmount)
 				? data.requested
 				: kMaxWaitedInSession;
 		};
 		const auto j = ranges::min_element(sessions, ranges::less(), proj);
-		return (j->requested + kDownloadPartSize <= j->maxWaitedAmount)
+		return (!j->draining && j->requested + kDownloadPartSize <= j->maxWaitedAmount)
 			? (j - begin(sessions))
 			: -1;
 	}();
@@ -220,6 +224,9 @@ int DownloadManagerMtproto::changeRequestedAmount(
 	};
 	if (delta > 0) {
 		killSessionsCancel(dcId);
+		if (!_evictSlowSessionsTimer.isActive()) {
+			_evictSlowSessionsTimer.callOnce(kSlowSessionEvictTimeout);
+		}
 	} else if (findNonEmptySession(i->second) == end(i->second.sessions)) {
 		killSessionsSchedule(dcId);
 	}
@@ -298,15 +305,119 @@ void DownloadManagerMtproto::requestSucceeded(
 		).arg(dc.sessions.size()));
 }
 
-int DownloadManagerMtproto::chooseSessionIndex(MTP::DcId dcId) const {
+void DownloadManagerMtproto::requestBytesDownloaded(
+		MTP::DcId dcId,
+		int index,
+		int bytes,
+		crl::time duration) {
+	if (bytes <= 0 || duration <= 0) {
+		return;
+	}
+	const auto i = _balanceData.find(dcId);
+	if (i == end(_balanceData) || index >= i->second.sessions.size()) {
+		return;
+	}
+	auto &data = i->second.sessions[index];
+	data.downloadedBytes += bytes;
+	++data.downloadedRequests;
+	data.downloadedDuration += duration;
+	const auto bytesPerSecond = data.downloadedDuration
+		? (data.downloadedBytes * crl::time(1000) / data.downloadedDuration)
+		: 0;
+	DEBUG_LOG(("Download (%1,%2) stats, bytes: %3, requests: %4, duration: %5, speed: %6"
+		).arg(dcId
+		).arg(index
+		).arg(data.downloadedBytes
+		).arg(data.downloadedRequests
+		).arg(data.downloadedDuration
+		).arg(bytesPerSecond));
+}
+
+int DownloadManagerMtproto::chooseSessionIndex(
+		MTP::DcId dcId,
+		int skipIndex) const {
 	const auto i = _balanceData.find(dcId);
 	Assert(i != end(_balanceData));
 	const auto &sessions = i->second.sessions;
 	const auto j = ranges::min_element(
 		sessions,
 		ranges::less(),
-		&DcSessionBalanceData::requested);
-	return (j - begin(sessions));
+		[&](const DcSessionBalanceData &data) {
+			const auto index = int(&data - sessions.data());
+			return (!data.draining && index != skipIndex)
+				? data.requested
+				: kMaxWaitedInSession * kMaxSessionsCount;
+		});
+	if (j == end(sessions) || j->draining) {
+		return -1;
+	}
+	const auto result = int(j - begin(sessions));
+	return (result != skipIndex) ? result : -1;
+}
+
+void DownloadManagerMtproto::evictSlowSessions() {
+	for (const auto &entry : _balanceData) {
+		evictSlowSessions(entry.first);
+	}
+	const auto active = ranges::any_of(
+		_balanceData,
+		[](const auto &entry) { return entry.second.totalRequested > 0; });
+	if (active) {
+		_evictSlowSessionsTimer.callOnce(kSlowSessionEvictTimeout);
+	}
+}
+
+void DownloadManagerMtproto::evictSlowSessions(MTP::DcId dcId) {
+	struct Candidate {
+		int index = 0;
+		uint64 speed = 0;
+	};
+
+	const auto i = _balanceData.find(dcId);
+	if (i == end(_balanceData)) {
+		return;
+	}
+	auto &dc = i->second;
+	if (dc.sessions.size() <= kStartSessionsCount) {
+		return;
+	}
+	auto candidates = std::vector<Candidate>();
+	for (auto index = 0; index != int(dc.sessions.size()); ++index) {
+		const auto &session = dc.sessions[index];
+		if (session.draining
+			|| session.downloadedRequests < kSlowSessionMinRequests
+			|| session.downloadedDuration < kSlowSessionMinDuration) {
+			continue;
+		}
+		candidates.push_back({
+			.index = index,
+			.speed = session.downloadedBytes * crl::time(1000)
+				/ session.downloadedDuration,
+		});
+	}
+	if (candidates.empty()) {
+		return;
+	}
+	ranges::sort(candidates, ranges::less(), &Candidate::speed);
+	const auto removeLimit = std::min(
+		int(candidates.size()) / 4,
+		int(dc.sessions.size()) - kStartSessionsCount);
+	for (auto j = 0; j != removeLimit; ++j) {
+		const auto index = candidates[j].index;
+		if (dc.sessions.size() <= kStartSessionsCount) {
+			break;
+		}
+		const auto &session = dc.sessions[index];
+		DEBUG_LOG(("Download (%1,%2) evicting slow session, "
+			"bytes: %3, requests: %4, duration: %5, speed: %6"
+			).arg(dcId
+			).arg(index
+			).arg(session.downloadedBytes
+			).arg(session.downloadedRequests
+			).arg(session.downloadedDuration
+			).arg(candidates[j].speed));
+		removeSession(dcId, index);
+	}
 }
 
 void DownloadManagerMtproto::sessionTimedOut(MTP::DcId dcId, int index) {
@@ -333,11 +444,16 @@ void DownloadManagerMtproto::sessionTimedOut(MTP::DcId dcId, int index) {
 void DownloadManagerMtproto::removeSession(MTP::DcId dcId) {
 	auto &dc = _balanceData[dcId];
 	Assert(dc.sessions.size() > kStartSessionsCount);
-	const auto index = int(dc.sessions.size() - 1);
+	removeSession(dcId, int(dc.sessions.size() - 1));
+}
+
+void DownloadManagerMtproto::removeSession(MTP::DcId dcId, int index) {
+	auto &dc = _balanceData[dcId];
+	Assert(index >= 0 && index < dc.sessions.size());
 	DEBUG_LOG(("Download (%1,%2) removing, now sessions: %3"
 		).arg(dcId
 		).arg(index
-		).arg(index));
+		).arg(dc.sessions.size() - 1));
 	auto &queue = _queues[dcId];
 	if (dc.sessionRemoveIndex == index) {
 		dc.sessionRemoveTimes = std::min(
@@ -347,16 +463,19 @@ void DownloadManagerMtproto::removeSession(MTP::DcId dcId) {
 		dc.sessionRemoveIndex = index;
 		dc.sessionRemoveTimes = 1;
 	}
-	auto &session = dc.sessions.back();
+	auto &session = dc.sessions[index];
+	session.draining = true;
 
-	// Make sure we don't send anything to that session while redirecting.
 	session.requested += kMaxWaitedInSession * kMaxSessionsCount;
 	queue.removeSession(index);
-	Assert(session.requested == kMaxWaitedInSession * kMaxSessionsCount);
+	session.requested = 0;
 
-	dc.sessions.pop_back();
 	api().instance().killSession(MTP::downloadDcId(dcId, index));
-
+	if (index + 1 == dc.sessions.size()) {
+		dc.sessions.pop_back();
+	} else {
+		session = DcSessionBalanceData();
+	}
 	dc.lastSessionRemove = crl::now();
 }
 
@@ -493,18 +612,20 @@ void DownloadMtprotoTask::removeSession(int sessionIndex) {
 	}
 	for (auto &[requestData, bytes] : _cdnUncheckedParts) {
 		if (requestData.sessionIndex == sessionIndex) {
-			const auto newIndex = _owner->chooseSessionIndex(dcId());
-			Assert(newIndex < sessionIndex);
-			requestData.sessionIndex = newIndex;
+			const auto newIndex = _owner->chooseSessionIndex(dcId(), sessionIndex);
+			if (newIndex >= 0) {
+				requestData.sessionIndex = newIndex;
+			}
 		}
 	}
 	for (const auto &[requestId, offset] : redirect) {
 		const auto needMakeRequest = (requestId != _cdnHashesRequestId);
 		cancelRequest(requestId);
 		if (needMakeRequest) {
-			const auto newIndex = _owner->chooseSessionIndex(dcId());
-			Assert(newIndex < sessionIndex);
-			makeRequest({ offset, newIndex });
+			const auto newIndex = _owner->chooseSessionIndex(dcId(), sessionIndex);
+			if (newIndex >= 0) {
+				makeRequest({ offset, newIndex });
+			}
 		}
 	}
 }
@@ -629,7 +750,13 @@ void DownloadMtprotoTask::normalPartLoaded(
 	result.match([&](const MTPDupload_fileCdnRedirect &data) {
 		switchToCDN(requestData, data);
 	}, [&](const MTPDupload_file &data) {
-		partLoaded(requestData.offset, data.vbytes().v);
+		const auto &bytes = data.vbytes().v;
+		owner->requestBytesDownloaded(
+			dcId,
+			requestData.sessionIndex,
+			bytes.size(),
+			requestData.duration);
+		partLoaded(requestData.offset, bytes);
 	});
 
 	// 'this' may be deleted at this point.
@@ -646,7 +773,13 @@ void DownloadMtprotoTask::webPartLoaded(
 	const auto dcId = this->dcId();
 	result.match([&](const MTPDupload_webFile &data) {
 		if (setWebFileSizeHook(data.vsize().v)) {
-			partLoaded(requestData.offset, data.vbytes().v);
+			const auto &bytes = data.vbytes().v;
+			owner->requestBytesDownloaded(
+				dcId,
+				requestData.sessionIndex,
+				bytes.size(),
+				requestData.duration);
+			partLoaded(requestData.offset, bytes);
 		}
 	});
 
@@ -714,6 +847,11 @@ void DownloadMtprotoTask::cdnPartLoaded(const MTPupload_CdnFile &result, mtpRequ
 		} return;
 
 		case CheckCdnHashResult::Good: {
+			owner->requestBytesDownloaded(
+				dcId,
+				requestData.sessionIndex,
+				decryptInPlace.size(),
+				requestData.duration);
 			partLoaded(requestData.offset, decryptInPlace);
 		} return;
 		}
@@ -778,6 +916,11 @@ void DownloadMtprotoTask::getCdnFileHashesDone(
 			const auto goodBytes = std::move(i->second);
 			const auto weak = base::make_weak(this);
 			i = _cdnUncheckedParts.erase(i);
+			_owner->requestBytesDownloaded(
+				dcId(),
+				uncheckedData.sessionIndex,
+				goodBytes.size(),
+				uncheckedData.duration);
 			if (!feedPart(goodOffset, goodBytes) || !weak) {
 				return;
 			}
@@ -847,7 +990,8 @@ auto DownloadMtprotoTask::finishSentRequest(
 	if (_cdnHashesRequestId == requestId) {
 		_cdnHashesRequestId = 0;
 	}
-	const auto result = it->second;
+	auto result = it->second;
+	result.duration = crl::now() - result.sent;
 	_owner->changeRequestedAmount(
 		dcId(),
 		result.sessionIndex,

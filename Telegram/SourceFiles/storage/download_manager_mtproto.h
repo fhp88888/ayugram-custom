@@ -54,8 +54,15 @@ public:
 		int index,
 		int amountAtRequestStart,
 		crl::time timeAtRequestStart);
+	void requestBytesDownloaded(
+		MTP::DcId dcId,
+		int index,
+		int bytes,
+		crl::time duration);
 	void checkSendNextAfterSuccess(MTP::DcId dcId);
-	[[nodiscard]] int chooseSessionIndex(MTP::DcId dcId) const;
+	[[nodiscard]] int chooseSessionIndex(
+		MTP::DcId dcId,
+		int skipIndex = -1) const;
 
 	void notifyNonPremiumDelay(DocumentId id) {
 		_nonPremiumDelays.fire_copy(id);
@@ -88,6 +95,10 @@ private:
 		int requested = 0;
 		int successes = 0; // Since last timeout in this dc in any session.
 		int maxWaitedAmount = 0;
+		uint64 downloadedBytes = 0;
+		uint64 downloadedRequests = 0;
+		crl::time downloadedDuration = 0;
+		bool draining = false;
 	};
 	struct DcBalanceData {
 		DcBalanceData();
@@ -110,8 +121,11 @@ private:
 	void killSessions(MTP::DcId dcId);
 
 	void resetGeneration();
+	void evictSlowSessions();
+	void evictSlowSessions(MTP::DcId dcId);
 	void sessionTimedOut(MTP::DcId dcId, int index);
 	void removeSession(MTP::DcId dcId);
+	void removeSession(MTP::DcId dcId, int index);
 
 	const not_null<ApiWrap*> _api;
 
@@ -123,6 +137,7 @@ private:
 
 	base::flat_map<MTP::DcId, crl::time> _killSessionsWhen;
 	base::Timer _killSessionsTimer;
+	base::Timer _evictSlowSessionsTimer;
 
 	base::flat_map<MTP::DcId, Queue> _queues;
 	rpl::lifetime _lifetime;
@@ -182,6 +197,7 @@ private:
 		mutable int sessionIndex = 0;
 		int requestedInSession = 0;
 		crl::time sent = 0;
+		crl::time duration = 0;
 
 		inline bool operator<(const RequestData &other) const {
 			return offset < other.offset;
