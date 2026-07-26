@@ -285,42 +285,10 @@ void DocumentMedia::checkStickerLarge() {
 void DocumentMedia::automaticLoad(
 		Data::FileOrigin origin,
 		const HistoryItem *item) {
-	if (_owner->status != FileReady
-		|| loaded()
-		|| _owner->uploading()
-		|| _owner->cancelled()) {
-		return;
-	} else if (!item && !_owner->sticker() && !_owner->isAnimation()) {
+	if (loaded()) {
 		return;
 	}
-	const auto toCache = _owner->saveToCache();
-	if (!toCache && !Core::App().canSaveFileWithoutAskingForPath()) {
-		// We need a filename, but we're supposed to ask user for it.
-		// No automatic download in this case.
-		return;
-	}
-	const auto indata = _owner->filename();
-	const auto filename = toCache
-		? QString()
-		: DocumentFileNameForSave(_owner);
-	const auto shouldLoadFromCloud = (indata.isEmpty()
-		|| Core::DetectNameType(indata) != Core::NameType::Executable)
-		&& (item
-			? Data::AutoDownload::Should(
-				_owner->session().settings().autoDownload(),
-				item->history()->peer,
-				_owner)
-			: Data::AutoDownload::Should(
-				_owner->session().settings().autoDownload(),
-				_owner));
-	const auto loadFromCloud = shouldLoadFromCloud
-		? LoadFromCloudOrLocal
-		: LoadFromLocalOnly;
-	_owner->save(
-		origin,
-		filename,
-		loadFromCloud,
-		true);
+	_owner->automaticLoad(origin, item);
 }
 
 void DocumentMedia::collectLocalData(not_null<DocumentMedia*> local) {

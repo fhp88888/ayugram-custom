@@ -163,7 +163,11 @@ void Photo::dataMediaCreated() const {
 	togglePollingStory(true);
 }
 
-void Photo::preloadData() const {
+void Photo::preloadData(MediaPreloadMode mode) const {
+	if (mode == MediaPreloadMode::DownloadOnly) {
+		_data->automaticLoad(_realParent->fullId(), _parent->data());
+		return;
+	}
 	ensureDataMediaCreated();
 	_dataMedia->automaticLoad(_realParent->fullId(), _parent->data());
 }

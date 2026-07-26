@@ -106,7 +106,7 @@ constexpr auto kPreloadedScreensCountFull
 
 // Preload Control
 // The number of screens below the visible area to preload media for.
-constexpr auto kMediaPreloadScreensBelow = 3;
+constexpr auto kMediaPreloadScreensBelow = 10;
 // The number of screens above the visible area to unload heavy parts for.
 constexpr auto kHeavyPartsScreensAbove = 2;
 // The number of screens below the visible area to unload heavy parts for.
@@ -1227,16 +1227,20 @@ void ListWidget::preloadNearbyMedia() {
 	}
 	const auto visibleHeight = _visibleBottom - _visibleTop;
 	const auto from = _visibleTop;
-	const auto till = _visibleBottom
+	const auto heavyTill = _visibleBottom
+		+ kHeavyPartsScreensBelow * visibleHeight;
+	const auto preloadTill = _visibleBottom
 		+ kMediaPreloadScreensBelow * visibleHeight;
 	for (const auto &view : _items) {
 		const auto top = itemTop(view);
-		if (top >= till) {
+		if (top >= preloadTill) {
 			break;
 		} else if (top + view->height() <= from) {
 			continue;
 		} else if (const auto media = view->media()) {
-			media->preloadData();
+			media->preloadData((top < heavyTill)
+				? MediaPreloadMode::Full
+				: MediaPreloadMode::DownloadOnly);
 		}
 	}
 }

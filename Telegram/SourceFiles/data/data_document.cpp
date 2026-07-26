@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "data/data_document_resolver.h"
 #include "data/data_session.h"
+#include "data/data_auto_download.h"
 #include "data/data_streaming.h"
 #include "data/data_document_media.h"
 #include "data/data_reply_preview.h"
@@ -16,6 +17,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "lang/lang_keys.h"
 #include "inline_bots/inline_bot_layout_item.h"
 #include "main/main_session.h"
+#include "main/main_session_settings.h"
 #include "mainwidget.h"
 #include "core/file_utilities.h"
 #include "core/mime_type.h"
@@ -1048,6 +1050,46 @@ bool DocumentData::displayLoading() const {
 	return loading()
 		? !_loader->loadingLocal()
 		: (uploading() && !waitingForAlbum());
+}
+
+void DocumentData::automaticLoad(
+		Data::FileOrigin origin,
+		const HistoryItem *item) {
+	if (status != FileReady
+		|| loaded(true)
+		|| uploading()
+		|| cancelled()) {
+		return;
+	} else if (!item && !sticker() && !isAnimation()) {
+		return;
+	}
+	const auto toCache = saveToCache();
+	if (!toCache && !Core::App().canSaveFileWithoutAskingForPath()) {
+		return;
+	}
+	const auto indata = filename();
+	const auto saveName = toCache
+		? QString()
+		: DocumentFileNameForSave(this);
+	const auto shouldLoadFromCloud = (indata.isEmpty()
+		|| Core::DetectNameType(indata) != Core::NameType::Executable)
+		&& (item
+			? Data::AutoDownload::Should(
+				session().settings().autoDownload(),
+				item->history()->peer,
+				this)
+			: Data::AutoDownload::Should(
+				session().settings().autoDownload(),
+				this));
+	const auto loadFromCloud = shouldLoadFromCloud
+		? LoadFromCloudOrLocal
+		: LoadFromLocalOnly;
+	save(origin, saveName, loadFromCloud, true);
+}
+
+bool DocumentData::loaded(bool check) const {
+	const auto path = filepath(check);
+	return loadedInMediaCache() || !path.isEmpty();
 }
 
 float64 DocumentData::progress() const {

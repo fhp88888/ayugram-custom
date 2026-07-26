@@ -9,9 +9,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "data/data_document.h"
 #include "data/data_session.h"
+#include "data/data_auto_download.h"
 #include "data/data_reply_preview.h"
 #include "data/data_photo_media.h"
 #include "main/main_session.h"
+#include "main/main_session_settings.h"
 #include "history/history.h"
 #include "history/history_item.h"
 #include "media/streaming/media_streaming_loader_local.h"
@@ -99,6 +101,33 @@ void PhotoData::automaticLoadSettingsChanged() {
 	}
 	_images[index].loader = nullptr;
 	_images[index].flags &= ~Data::CloudFile::Flag::Cancelled;
+}
+
+void PhotoData::automaticLoad(
+		Data::FileOrigin origin,
+		const HistoryItem *item) {
+	if (item) {
+		automaticLoad(origin, item->history()->peer);
+	}
+}
+
+void PhotoData::automaticLoad(
+		Data::FileOrigin origin,
+		not_null<PeerData*> peer) {
+	if (cancelled()) {
+		return;
+	}
+	if (const auto media = activeMediaView(); media && media->loaded()) {
+		return;
+	}
+	const auto loadFromCloud = Data::AutoDownload::Should(
+		session().settings().autoDownload(),
+		peer,
+		this);
+	load(
+		origin,
+		loadFromCloud ? LoadFromCloudOrLocal : LoadFromLocalOnly,
+		true);
 }
 
 void PhotoData::load(

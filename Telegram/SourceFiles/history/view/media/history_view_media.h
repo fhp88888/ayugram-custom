@@ -87,6 +87,11 @@ struct PaidInformation {
 	}
 };
 
+enum class MediaPreloadMode {
+	Full,
+	DownloadOnly,
+};
+
 class Media : public Object, public base::has_weak_ptr {
 public:
 	explicit Media(not_null<Element*> parent) : _parent(parent) {
@@ -383,7 +388,8 @@ public:
 		return false;
 	}
 
-	virtual void preloadData() const {
+	virtual void preloadData(
+			MediaPreloadMode mode = MediaPreloadMode::Full) const {
 	}
 	virtual bool hasHeavyPart() const {
 		return false;

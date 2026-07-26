@@ -322,8 +322,11 @@ void ThemeDocument::ensureDataMediaCreated() const {
 	_parent->history()->owner().registerHeavyViewPart(_parent);
 }
 
-void ThemeDocument::preloadData() const {
+void ThemeDocument::preloadData(MediaPreloadMode mode) const {
 	if (!_data) {
+		return;
+	} else if (mode == MediaPreloadMode::DownloadOnly) {
+		_data->automaticLoad(_realParent->fullId(), _parent->data());
 		return;
 	}
 	ensureDataMediaCreated();

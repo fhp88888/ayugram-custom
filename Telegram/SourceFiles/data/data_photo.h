@@ -53,6 +53,8 @@ public:
 	[[nodiscard]] bool isNull() const;
 
 	void automaticLoadSettingsChanged();
+	void automaticLoad(Data::FileOrigin origin, const HistoryItem *item);
+	void automaticLoad(Data::FileOrigin origin, not_null<PeerData*> peer);
 
 	[[nodiscard]] TimeId date() const;
 	[[nodiscard]] bool loading() const;

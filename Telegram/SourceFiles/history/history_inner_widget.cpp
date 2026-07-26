@@ -141,7 +141,7 @@ constexpr auto kScrollDateHideTimeout = 800;
 
 // Preload Control
 // The number of pages below the visible area to preload media for.
-constexpr auto kMediaPreloadPagesBelow = 3;
+constexpr auto kMediaPreloadPagesBelow = 10;
 // The number of pages above the visible area to unload heavy parts for.
 constexpr auto kUnloadHeavyPartsPagesAbove = 2;
 // The number of pages below the visible area to unload heavy parts for.
@@ -971,7 +971,9 @@ void HistoryInner::enumerateItemsInHistory(History *history, int historytop, Met
 
 void HistoryInner::preloadNearbyMedia(int visibleAreaHeight) {
 	const auto from = _visibleAreaTop;
-	const auto till = _visibleAreaBottom
+	const auto heavyTill = _visibleAreaBottom
+		+ kUnloadHeavyPartsPagesBelow * visibleAreaHeight;
+	const auto preloadTill = _visibleAreaBottom
 		+ kMediaPreloadPagesBelow * visibleAreaHeight;
 	const auto preload = [&](History *history, int historytop) {
 		if (historytop < 0 || history->isEmpty()) {
@@ -980,19 +982,21 @@ void HistoryInner::preloadNearbyMedia(int visibleAreaHeight) {
 		for (const auto &block : history->blocks) {
 			const auto blocktop = historytop + block->y();
 			const auto blockbottom = blocktop + block->height();
-			if (blocktop >= till) {
+			if (blocktop >= preloadTill) {
 				break;
 			} else if (blockbottom <= from) {
 				continue;
 			}
 			for (const auto &message : block->messages) {
 				const auto itemtop = blocktop + message->y();
-				if (itemtop >= till) {
+				if (itemtop >= preloadTill) {
 					break;
 				} else if (itemtop + message->height() <= from) {
 					continue;
 				} else if (const auto media = message->media()) {
-					media->preloadData();
+					media->preloadData((itemtop < heavyTill)
+						? HistoryView::MediaPreloadMode::Full
+						: HistoryView::MediaPreloadMode::DownloadOnly);
 				}
 			}
 		}

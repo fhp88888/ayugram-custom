@@ -1091,7 +1091,18 @@ void Document::ensureDataMediaCreated() const {
 	history()->owner().registerHeavyViewPart(_parent);
 }
 
-void Document::preloadData() const {
+void Document::preloadData(MediaPreloadMode mode) const {
+	const auto canBePlayed = mode == MediaPreloadMode::Full
+		? (_dataMedia && _dataMedia->canBePlayed())
+		: !_data->inappPlaybackFailed()
+			&& _data->useStreamingLoader()
+			&& (_data->loaded(true) || _data->canBeStreamed());
+	if (canBePlayed) {
+		return;
+	} else if (mode == MediaPreloadMode::DownloadOnly) {
+		_data->automaticLoad(_realParent->fullId(), _realParent);
+		return;
+	}
 	ensureDataMediaCreated();
 	if (!_dataMedia->canBePlayed()) {
 		_dataMedia->automaticLoad(_realParent->fullId(), _realParent);

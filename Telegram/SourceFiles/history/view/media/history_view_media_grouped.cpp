@@ -913,9 +913,9 @@ void GroupedMedia::checkAnimation() {
 	}
 }
 
-void GroupedMedia::preloadData() const {
+void GroupedMedia::preloadData(MediaPreloadMode mode) const {
 	for (const auto &part : _parts) {
-		part.content->preloadData();
+		part.content->preloadData(mode);
 	}
 }
 

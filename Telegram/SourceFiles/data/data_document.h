@@ -132,6 +132,8 @@ public:
 	[[nodiscard]] bool loading() const;
 	[[nodiscard]] QString loadingFilePath() const;
 	[[nodiscard]] bool displayLoading() const;
+	void automaticLoad(Data::FileOrigin origin, const HistoryItem *item);
+	[[nodiscard]] bool loaded(bool check = false) const;
 	void save(
 		Data::FileOrigin origin,
 		const QString &toFile,

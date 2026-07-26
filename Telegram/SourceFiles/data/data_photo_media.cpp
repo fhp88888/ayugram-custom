@@ -165,25 +165,19 @@ bool PhotoMedia::autoLoadThumbnailAllowed(not_null<PeerData*> peer) const {
 void PhotoMedia::automaticLoad(
 		FileOrigin origin,
 		const HistoryItem *item) {
-	if (item) {
-		automaticLoad(origin, item->history()->peer);
+	if (loaded()) {
+		return;
 	}
+	_owner->automaticLoad(origin, item);
 }
 
 void PhotoMedia::automaticLoad(
 		FileOrigin origin,
 		not_null<PeerData*> peer) {
-	if (loaded() || _owner->cancelled()) {
+	if (loaded()) {
 		return;
 	}
-	const auto loadFromCloud = Data::AutoDownload::Should(
-		_owner->session().settings().autoDownload(),
-		peer,
-		_owner);
-	_owner->load(
-		origin,
-		loadFromCloud ? LoadFromCloudOrLocal : LoadFromLocalOnly,
-		true);
+	_owner->automaticLoad(origin, peer);
 }
 
 void PhotoMedia::collectLocalData(not_null<PhotoMedia*> local) {
