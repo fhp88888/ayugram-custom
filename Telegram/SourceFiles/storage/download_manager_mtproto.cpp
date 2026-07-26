@@ -19,22 +19,22 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 namespace Storage {
 namespace {
 
-constexpr auto kKillSessionTimeout = 15 * crl::time(1000);
-constexpr auto kStartWaitedInSession = 4 * kDownloadPartSize;
-constexpr auto kMaxWaitedInSession = 16 * kDownloadPartSize;
-constexpr auto kStartSessionsCount = 1;
-constexpr auto kMaxSessionsCount = 16;
-constexpr auto kMaxTrackedSessionRemoves = 64;
-constexpr auto kRetryAddSessionTimeout = 8 * crl::time(1000);
-constexpr auto kRetryAddSessionSuccesses = 3;
-constexpr auto kMaxTrackedSuccesses = kRetryAddSessionSuccesses
+constexpr auto kKillSessionTimeout = 15 * crl::time(1000);  // 15s, 无活跃请求后等待多久 kill session
+constexpr auto kStartWaitedInSession = 4 * kDownloadPartSize;  // 512KB, 新 session 初始滑动窗口大小
+constexpr auto kMaxWaitedInSession = 64 * kDownloadPartSize;  // 8MB, 单个 session 在途数据量上限(滑动窗口最大值)
+constexpr auto kStartSessionsCount = 1;  // 每个 DC 初始只建立 1 个下载 session
+constexpr auto kMaxSessionsCount = 16;  // 每个 DC 最多 16 个并行下载 session
+constexpr auto kMaxTrackedSessionRemoves = 64;  // session 移除次数跟踪上限, 用于退避时间计算
+constexpr auto kRetryAddSessionTimeout = 8 * crl::time(1000);  // 8s, 移除 session 后等待多久才允许新建
+constexpr auto kRetryAddSessionSuccesses = 3;  // 每个 session 需要成功多少次才允许新建更多 session
+constexpr auto kMaxTrackedSuccesses = kRetryAddSessionSuccesses  // 成功计数跟踪上限
 	* kMaxTrackedSessionRemoves;
-constexpr auto kRemoveSessionAfterTimeouts = 4;
-constexpr auto kResetDownloadPrioritiesTimeout = crl::time(200);
-constexpr auto kBadRequestDurationThreshold = 8 * crl::time(1000);
-constexpr auto kSlowSessionEvictTimeout = 30 * crl::time(1000);
-constexpr auto kSlowSessionMinRequests = 3;
-constexpr auto kSlowSessionMinDuration = crl::time(1000);
+constexpr auto kRemoveSessionAfterTimeouts = 3;  // session 超时多少次后被移除
+constexpr auto kResetDownloadPrioritiesTimeout = crl::time(200);  // 200ms, 重置下载优先级生成的反抖动延迟
+constexpr auto kBadRequestDurationThreshold = 4 * crl::time(1000);  // 4s, 请求耗时超过此值视为"坏请求", 触发 session 超时
+constexpr auto kSlowSessionEvictTimeout = 30 * crl::time(1000);  // 30s, 慢速 session 淘汰检查间隔
+constexpr auto kSlowSessionMinRequests = 3;  // 参与慢速判定的最少请求数, 避免小样本误判
+constexpr auto kSlowSessionMinDuration = crl::time(1000);  // 1s, 参与慢速判定的最短存活时间, 新 session 不参与淘汰
 
 // Each (session remove by timeouts) we wait for time:
 // kRetryAddSessionTimeout * max(removesCount, kMaxTrackedSessionRemoves)

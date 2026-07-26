@@ -34,4 +34,4 @@ Then launch Xcode, open ***BuildPath*/tdesktop/out/Telegram.xcodeproj** and buil
 
 run the cmd below will use Xcode to build it
 
-    xcodebuild -project ./tdesktop/out/Telegram.xcodeproj -scheme Telegram -configuration Debug build
+    xcodebuild -project ./out/Telegram.xcodeproj -scheme Telegram -configuration Debug build
