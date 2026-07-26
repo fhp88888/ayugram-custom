@@ -201,6 +201,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include <QtGui/QWindow>
 #include <QtCore/QMimeData>
+#include <QScrollBar>
 
 // AyuGram includes
 #include "ayu/ayu_settings.h"
@@ -8239,6 +8240,36 @@ void HistoryWidget::keyPressEvent(QKeyEvent *e) {
 	} else if ((e->key() == Qt::Key_O)
 		&& (e->modifiers() == Qt::ControlModifier)) {
 		chooseAttach();
+	} else if (e->key() == Qt::Key_J && !commonModifiers) {
+		_scroll->scrollToY(_scroll->scrollTop()
+			+ _scroll->verticalScrollBar()->singleStep());
+	} else if (e->key() == Qt::Key_K && !commonModifiers) {
+		_scroll->scrollToY(std::max(
+			_scroll->scrollTop()
+				- _scroll->verticalScrollBar()->singleStep(),
+			0));
+	} else if (e->key() == Qt::Key_D && !commonModifiers) {
+		_scroll->scrollToY(_scroll->scrollTop()
+			+ _scroll->verticalScrollBar()->pageStep());
+	} else if (e->key() == Qt::Key_U && !commonModifiers) {
+		_scroll->scrollToY(std::max(
+			_scroll->scrollTop()
+				- _scroll->verticalScrollBar()->pageStep(),
+			0));
+	} else if (e->key() == Qt::Key_H
+		&& !commonModifiers
+		&& !e->isAutoRepeat()) {
+		const auto previous = controller()->resolveChatPrevious();
+		if (previous.key) {
+			controller()->jumpToChatListEntry(previous);
+		}
+	} else if (e->key() == Qt::Key_L
+		&& !commonModifiers
+		&& !e->isAutoRepeat()) {
+		const auto next = controller()->resolveChatNext();
+		if (next.key) {
+			controller()->jumpToChatListEntry(next);
+		}
 	} else {
 		e->ignore();
 	}
