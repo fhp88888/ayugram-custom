@@ -2415,9 +2415,7 @@ void ChatWidget::doSetInnerFocus() {
 		&& _inner->getSelectedText().rich.text.isEmpty()
 		&& _inner->getSelectedItems().empty()) {
 		_composeSearch->setInnerFocus();
-	} else if (!_inner->getSelectedText().rich.text.isEmpty()
-		|| !_inner->getSelectedItems().empty()
-		|| !_composeControls->focus()) {
+	} else {
 		_inner->setFocus();
 	}
 }

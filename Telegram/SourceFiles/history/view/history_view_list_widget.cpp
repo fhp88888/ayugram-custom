@@ -104,12 +104,14 @@ constexpr auto kPreloadIfLessThanScreens = 2;
 constexpr auto kPreloadedScreensCountFull
 	= kPreloadedScreensCount + 1 + kPreloadedScreensCount;
 
-// Preload Control
-// The number of screens below the visible area to preload media for.
-constexpr auto kMediaPreloadScreensBelow = 10;
-// The number of screens above the visible area to unload heavy parts for.
+// 消息切片预加载窗口：当前屏幕上下各保留 kPreloadedScreensCount 屏。
+// 当距离已加载边界小于 kPreloadIfLessThanScreens 屏时，扩大切片并刷新列表。
+
+// 媒体资源预加载窗口：从可视区域开始，向下预加载这些屏数内的媒体。
+constexpr auto kMediaPreloadScreensBelow = 20;
+// Heavy part 保留窗口上边界：可视区域上方继续保留这些屏数内的重资源。
 constexpr auto kHeavyPartsScreensAbove = 2;
-// The number of screens below the visible area to unload heavy parts for.
+// Heavy part 保留窗口下边界：可视区域下方继续保留这些屏数内的重资源。
 constexpr auto kHeavyPartsScreensBelow = 5;
 constexpr auto kClearUserpicsAfter = 50;
 

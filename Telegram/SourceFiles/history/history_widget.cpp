@@ -2320,21 +2320,10 @@ void HistoryWidget::setInnerFocus() {
 			_composeSearch->setInnerFocus();
 		} else if (isChoosingTheme()) {
 			_chooseTheme->setFocus();
-		} else if (_showAnimation
-			|| _nonEmptySelection
-			|| (_list && _list->wasSelectedText())
-			|| isRecording()
-			|| isJoinChannel()
-			|| isBotStart()
-			|| isBlocked()
-			|| (!_canSendTexts && !_editMsgId)) {
-			if (_scroll->isHidden()) {
-				setFocus();
-			} else {
-				_list->setFocus();
-			}
+		} else if (_scroll->isHidden()) {
+			setFocus();
 		} else {
-			_field->setFocus();
+			_list->setFocus();
 		}
 	} else if (_scroll->isHidden()) {
 		setFocus();
