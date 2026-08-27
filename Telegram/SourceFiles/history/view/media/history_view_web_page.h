@@ -103,6 +103,7 @@ public:
 
 	bool hasHeavyPart() const override;
 	void unloadHeavyPart() override;
+	void preloadData(MediaPreloadMode mode) const override;
 
 	~WebPage();
 

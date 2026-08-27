@@ -216,17 +216,6 @@ Gif::Gif(
 
 	if ((_dataMedia = _data->activeMediaView())) {
 		dataMediaCreated();
-	} else if (_videoCover) {
-		if (_videoCover->inlineThumbnailBytes().isEmpty()
-			&& (_videoCover->hasExact(Data::PhotoSize::Small)
-				|| _videoCover->hasExact(Data::PhotoSize::Thumbnail))) {
-			_videoCover->load(Data::PhotoSize::Small, realParent->fullId());
-		}
-	} else {
-		_data->loadThumbnail(realParent->fullId());
-		if (!autoplayEnabled()) {
-			_data->loadVideoThumbnail(realParent->fullId());
-		}
 	}
 	ensureTranscribeButton();
 
@@ -1820,6 +1809,23 @@ void Gif::dataMediaCreated() const {
 	}
 	history()->owner().registerHeavyViewPart(_parent);
 	togglePollingStory(true);
+}
+
+void Gif::preloadData(MediaPreloadMode mode) const {
+	if (_dataMedia || mode != MediaPreloadMode::DownloadOnly) {
+		return;
+	} else if (_videoCover) {
+		if (_videoCover->inlineThumbnailBytes().isEmpty()
+			&& (_videoCover->hasExact(Data::PhotoSize::Small)
+				|| _videoCover->hasExact(Data::PhotoSize::Thumbnail))) {
+			_videoCover->load(Data::PhotoSize::Small, _realParent->fullId());
+		}
+	} else {
+		_data->loadThumbnail(_realParent->fullId());
+		if (!autoplayEnabled()) {
+			_data->loadVideoThumbnail(_realParent->fullId());
+		}
+	}
 }
 
 void Gif::togglePollingStory(bool enabled) const {

@@ -44,6 +44,7 @@ public:
 
 	void initSize(int customSize = 0);
 	QSize countOptimalSize() override;
+	void preloadData(MediaPreloadMode mode) const override;
 	void draw(
 		Painter &p,
 		const PaintContext &context,

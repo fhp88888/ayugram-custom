@@ -27,6 +27,9 @@ public:
 		[[nodiscard]] virtual QSize countOptimalSize() = 0;
 		[[nodiscard]] virtual QSize countCurrentSize(int newWidth);
 
+		virtual void preloadData(MediaPreloadMode mode) const {
+		}
+
 		virtual void draw(
 			Painter &p,
 			const PaintContext &context,
@@ -106,6 +109,10 @@ public:
 	std::unique_ptr<StickerPlayer> stickerTakePlayer(
 		not_null<DocumentData*> data,
 		const Lottie::ColorReplacements *replacements) override;
+
+	void preloadData(MediaPreloadMode mode) const override {
+		_content->preloadData(mode);
+	}
 
 	bool hasHeavyPart() const override {
 		return _content->hasHeavyPart();

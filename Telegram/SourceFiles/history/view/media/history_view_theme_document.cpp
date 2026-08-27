@@ -117,7 +117,6 @@ ThemeDocument::ThemeDocument(
 	}
 	const auto fullId = _parent->data()->fullId();
 	if (_data) {
-		_data->loadThumbnail(fullId);
 		setDocumentLinks(_data, parent->data());
 		setStatusSize(Ui::FileStatusSizeReady, _data->size, -1, 0);
 	} else {
@@ -326,6 +325,7 @@ void ThemeDocument::preloadData(MediaPreloadMode mode) const {
 	if (!_data) {
 		return;
 	} else if (mode == MediaPreloadMode::DownloadOnly) {
+		_data->loadThumbnail(_realParent->fullId());
 		_data->automaticLoad(_realParent->fullId(), _parent->data());
 		return;
 	}

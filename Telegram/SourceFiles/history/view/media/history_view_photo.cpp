@@ -131,10 +131,6 @@ void Photo::create(FullMsgId contextId, PeerData *chat) {
 			contextId));
 	if ((_dataMedia = _data->activeMediaView())) {
 		dataMediaCreated();
-	} else if (_data->inlineThumbnailBytes().isEmpty()
-		&& (_data->hasExact(PhotoSize::Small)
-			|| _data->hasExact(PhotoSize::Thumbnail))) {
-		_data->load(PhotoSize::Small, contextId);
 	}
 	if (_spoiler) {
 		createSpoilerLink(_spoiler.get());
@@ -165,6 +161,12 @@ void Photo::dataMediaCreated() const {
 
 void Photo::preloadData(MediaPreloadMode mode) const {
 	if (mode == MediaPreloadMode::DownloadOnly) {
+		if (_data->inlineThumbnailBytes().isEmpty()
+			&& !_data->extendedMediaPreview()
+			&& (_data->hasExact(PhotoSize::Small)
+				|| _data->hasExact(PhotoSize::Thumbnail))) {
+			_data->load(PhotoSize::Small, _realParent->fullId());
+		}
 		_data->automaticLoad(_realParent->fullId(), _parent->data());
 		return;
 	}

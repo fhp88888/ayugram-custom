@@ -915,6 +915,28 @@ void WebPage::unloadHeavyPart() {
 	}
 }
 
+void WebPage::preloadData(MediaPreloadMode mode) const {
+	if (mode != MediaPreloadMode::DownloadOnly) {
+		return;
+	}
+	if (_attach) {
+		_attach->preloadData(mode);
+	}
+	if (_data->photo && !_photoMedia) {
+		const auto contextId = _parent->data()->fullId();
+		if (_data->photo->inlineThumbnailBytes().isEmpty()
+			&& (_data->photo->hasExact(Data::PhotoSize::Small)
+				|| _data->photo->hasExact(Data::PhotoSize::Thumbnail))) {
+			_data->photo->load(Data::PhotoSize::Small, contextId);
+		}
+	}
+	if (const auto stickerSet = stickerSetData()) {
+		for (const auto &part : stickerSet->views) {
+			part->preloadData(mode);
+		}
+	}
+}
+
 void WebPage::draw(Painter &p, const PaintContext &context) const {
 	if (width() < rect::m::sum::h(st::msgPadding) + 1) {
 		return;

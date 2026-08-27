@@ -401,7 +401,6 @@ void Document::createComponents() {
 	} else {
 		mask |= HistoryDocumentNamed::Bit();
 		if (_data->hasThumbnail() && !_data->isSong()) {
-			_data->loadThumbnail(_realParent->fullId());
 			mask |= HistoryDocumentThumbed::Bit();
 		}
 	}
@@ -1092,15 +1091,14 @@ void Document::ensureDataMediaCreated() const {
 }
 
 void Document::preloadData(MediaPreloadMode mode) const {
-	const auto canBePlayed = mode == MediaPreloadMode::Full
-		? (_dataMedia && _dataMedia->canBePlayed())
-		: !_data->inappPlaybackFailed()
-			&& _data->useStreamingLoader()
-			&& (_data->loaded(true) || _data->canBeStreamed());
-	if (canBePlayed) {
-		return;
-	} else if (mode == MediaPreloadMode::DownloadOnly) {
+	if (mode == MediaPreloadMode::DownloadOnly) {
+		if (_data->hasThumbnail() && !_data->isSong()) {
+			_data->loadThumbnail(_realParent->fullId());
+		}
 		_data->automaticLoad(_realParent->fullId(), _realParent);
+		return;
+	}
+	if (_dataMedia && _dataMedia->canBePlayed()) {
 		return;
 	}
 	ensureDataMediaCreated();

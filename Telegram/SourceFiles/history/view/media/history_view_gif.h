@@ -122,6 +122,7 @@ public:
 
 	bool hasHeavyPart() const override;
 	void unloadHeavyPart() override;
+	void preloadData(MediaPreloadMode mode) const override;
 	bool enforceBubbleWidth() const override;
 
 	[[nodiscard]] static bool CanPlayInline(not_null<DocumentData*> document);

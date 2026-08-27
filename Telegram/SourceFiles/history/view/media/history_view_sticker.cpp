@@ -104,11 +104,6 @@ Sticker::Sticker(
 , _sensitiveBlurred(parent->data()->isMediaSensitive()) {
 	if ((_dataMedia = _data->activeMediaView())) {
 		dataMediaCreated();
-	} else {
-		_data->loadThumbnail(parent->data()->fullId());
-		if (hasPremiumEffect()) {
-			_data->loadVideoThumbnail(parent->data()->fullId());
-		}
 	}
 	if (const auto media = replacing ? replacing->media() : nullptr) {
 		_player = media->stickerTakePlayer(_data, _replacements);
@@ -596,6 +591,16 @@ void Sticker::dataMediaCreated() const {
 		_data->loadVideoThumbnail(_parent->data()->fullId());
 	}
 	_parent->history()->owner().registerHeavyViewPart(_parent);
+}
+
+void Sticker::preloadData(MediaPreloadMode mode) const {
+	if (_dataMedia || mode != MediaPreloadMode::DownloadOnly) {
+		return;
+	}
+	_data->loadThumbnail(_parent->data()->fullId());
+	if (hasPremiumEffect()) {
+		_data->loadVideoThumbnail(_parent->data()->fullId());
+	}
 }
 
 void Sticker::setDiceIndex(const QString &emoji, int index) {
