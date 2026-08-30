@@ -8242,18 +8242,18 @@ void HistoryWidget::keyPressEvent(QKeyEvent *e) {
 		&& (e->modifiers() == Qt::ControlModifier)) {
 		chooseAttach();
 	} else if (e->key() == Qt::Key_J && !commonModifiers) {
-		_scroll->scrollToY(_scroll->scrollTop()
+		animatedScrollToY(_scroll->scrollTop()
 			+ _scroll->verticalScrollBar()->singleStep());
 	} else if (e->key() == Qt::Key_K && !commonModifiers) {
-		_scroll->scrollToY(std::max(
+		animatedScrollToY(std::max(
 			_scroll->scrollTop()
 				- _scroll->verticalScrollBar()->singleStep(),
 			0));
 	} else if (e->key() == Qt::Key_D && !commonModifiers) {
-		_scroll->scrollToY(_scroll->scrollTop()
+		animatedScrollToY(_scroll->scrollTop()
 			+ _scroll->verticalScrollBar()->pageStep());
 	} else if (e->key() == Qt::Key_U && !commonModifiers) {
-		_scroll->scrollToY(std::max(
+		animatedScrollToY(std::max(
 			_scroll->scrollTop()
 				- _scroll->verticalScrollBar()->pageStep(),
 			0));
