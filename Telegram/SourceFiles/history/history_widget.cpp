@@ -5951,6 +5951,18 @@ bool HistoryWidget::eventFilter(QObject *obj, QEvent *e) {
 				return replyToNextMessage();
 			}
 		}
+	} else if (e->type() == QEvent::FocusIn) {
+		// Only a real mouse click may hand keyboard focus to the field,
+		// so hjkl navigation never gets swallowed as typed text.
+		const auto reason = static_cast<QFocusEvent*>(e)->reason();
+		if (reason != Qt::MouseFocusReason) {
+			if (_list) {
+				_list->setFocus();
+			} else {
+				setFocus();
+			}
+			return true;
+		}
 	}
 	return RpWidget::eventFilter(obj, e);
 }
