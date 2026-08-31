@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
+#include "base/timer.h"
 #include "ui/chat/message_bubble.h"
 #include "ui/effects/animations.h"
 
@@ -23,6 +24,9 @@ struct MediaSpoiler {
 	QImage background;
 	std::optional<Ui::BubbleRounding> backgroundRounding;
 	Ui::Animations::Simple revealAnimation;
+	std::unique_ptr<base::Timer> autoRevealTimer;
+	crl::time autoRevealVisibleSince = 0;
+	crl::time autoRevealLastPainted = 0;
 	bool revealed = false;
 };
 

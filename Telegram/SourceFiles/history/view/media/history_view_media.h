@@ -452,6 +452,8 @@ protected:
 		not_null<MediaSpoiler*> spoiler,
 		std::unique_ptr<MediaSpoilerTag> &tag) const;
 	void createSpoilerLink(not_null<MediaSpoiler*> spoiler);
+	void checkAutoRevealSpoiler(not_null<MediaSpoiler*> spoiler) const;
+	void revealSpoiler(not_null<MediaSpoiler*> spoiler) const;
 
 	void repaint() const;
 

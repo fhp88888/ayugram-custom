@@ -38,6 +38,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 namespace HistoryView {
 namespace {
 
+constexpr auto kAutoRevealSpoilerDelay = crl::time(1000);
+constexpr auto kAutoRevealSpoilerCheckInterval = crl::time(100);
+constexpr auto kAutoRevealSpoilerPaintTolerance = crl::time(250);
+
 [[nodiscard]] TimeId TimeFromMatch(
 		QStringView hours,
 		QStringView minutes1,
@@ -341,6 +345,7 @@ void Media::fillImageSpoiler(
 		not_null<MediaSpoiler*> spoiler,
 		QRect rect,
 		const PaintContext &context) const {
+	checkAutoRevealSpoiler(spoiler);
 	if (!spoiler->animation) {
 		spoiler->animation = std::make_unique<Ui::SpoilerAnimation>([=] {
 			_parent->customEmojiRepaint();
@@ -513,14 +518,69 @@ void Media::createSpoilerLink(not_null<MediaSpoiler*> spoiler) {
 		if (button != Qt::LeftButton || !media || spoiler->revealed) {
 			return;
 		}
-		const auto view = media->parent();
-		spoiler->revealed = true;
-		spoiler->revealAnimation.start([=] {
-			view->repaint();
-		}, 0., 1., st::fadeWrapDuration);
-		view->repaint();
-		media->history()->owner().registerShownSpoiler(view);
+		media->revealSpoiler(spoiler);
 	});
+}
+
+void Media::checkAutoRevealSpoiler(
+		not_null<MediaSpoiler*> spoiler) const {
+	if (spoiler->revealed) {
+		return;
+	}
+	const auto item = parent()->data();
+	const auto media = item->media();
+	if (item->hasUnpaidContent() || (media && media->ttlSeconds())) {
+		return;
+	}
+	const auto now = crl::now();
+	spoiler->autoRevealLastPainted = now;
+	if (spoiler->autoRevealTimer
+		&& spoiler->autoRevealTimer->isActive()) {
+		return;
+	}
+	spoiler->autoRevealVisibleSince = now;
+	const auto weak = base::make_weak(this);
+	if (!spoiler->autoRevealTimer) {
+		spoiler->autoRevealTimer = std::make_unique<base::Timer>([weak, spoiler] {
+			const auto media = weak.get();
+			if (spoiler->revealed) {
+				spoiler->autoRevealTimer->cancel();
+				return;
+			} else if (!media) {
+				return;
+			}
+			const auto now = crl::now();
+			if (now - spoiler->autoRevealLastPainted
+					> kAutoRevealSpoilerPaintTolerance) {
+				spoiler->autoRevealVisibleSince = 0;
+				spoiler->autoRevealTimer->cancel();
+				return;
+			}
+			if (now - spoiler->autoRevealVisibleSince
+					>= kAutoRevealSpoilerDelay) {
+				media->revealSpoiler(spoiler);
+				return;
+			}
+			media->parent()->repaint();
+		});
+	}
+	spoiler->autoRevealTimer->callEach(kAutoRevealSpoilerCheckInterval);
+}
+
+void Media::revealSpoiler(not_null<MediaSpoiler*> spoiler) const {
+	if (spoiler->revealed) {
+		return;
+	}
+	spoiler->revealed = true;
+	if (spoiler->autoRevealTimer) {
+		spoiler->autoRevealTimer->cancel();
+	}
+	const auto view = parent();
+	spoiler->revealAnimation.start([=] {
+		view->repaint();
+	}, 0., 1., st::fadeWrapDuration);
+	view->repaint();
+	history()->owner().registerShownSpoiler(view);
 }
 
 void Media::repaint() const {
