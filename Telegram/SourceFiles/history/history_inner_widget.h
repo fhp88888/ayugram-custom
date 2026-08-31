@@ -29,6 +29,9 @@ struct Group;
 } // namespace Data
 
 namespace HistoryView {
+inline constexpr auto kMediaPreloadPagesAbove = 0;
+inline constexpr auto kMediaPreloadPagesBelow = 10;
+
 class ElementDelegate;
 class EmojiInteractions;
 struct TextState;

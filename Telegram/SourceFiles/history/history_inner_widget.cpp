@@ -139,9 +139,6 @@ namespace {
 
 constexpr auto kScrollDateHideTimeout = 800;
 
-// Preload Control
-// The number of pages below the visible area to preload media for.
-constexpr auto kMediaPreloadPagesBelow = 10;
 // The number of pages above the visible area to unload heavy parts for.
 constexpr auto kUnloadHeavyPartsPagesAbove = 2;
 // The number of pages below the visible area to unload heavy parts for.
@@ -970,11 +967,12 @@ void HistoryInner::enumerateItemsInHistory(History *history, int historytop, Met
 }
 
 void HistoryInner::preloadNearbyMedia(int visibleAreaHeight) {
-	const auto from = _visibleAreaTop;
+	const auto from = _visibleAreaTop
+		- HistoryView::kMediaPreloadPagesAbove * visibleAreaHeight;
 	const auto heavyTill = _visibleAreaBottom
 		+ kUnloadHeavyPartsPagesBelow * visibleAreaHeight;
 	const auto preloadTill = _visibleAreaBottom
-		+ kMediaPreloadPagesBelow * visibleAreaHeight;
+		+ HistoryView::kMediaPreloadPagesBelow * visibleAreaHeight;
 	const auto preload = [&](History *history, int historytop) {
 		if (historytop < 0 || history->isEmpty()) {
 			return;
