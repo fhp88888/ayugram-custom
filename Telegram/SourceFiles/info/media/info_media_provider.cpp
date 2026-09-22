@@ -76,6 +76,18 @@ Provider::Provider(not_null<AbstractController*> controller)
 			}
 		}
 	}, _lifetime);
+
+	if (_type == Type::Media) {
+		_controller->mediaVideoAutoplayValue(
+		) | rpl::skip(1) | rpl::on_next([=](bool enabled) {
+			if (!enabled) {
+				for (auto &[id, layout] : _layouts) {
+					layout.item->clearAutoplay();
+				}
+			}
+			_refreshed.fire({});
+		}, _lifetime);
+	}
 }
 
 Type Provider::type() {
@@ -133,6 +145,7 @@ rpl::producer<bool> Provider::hasSelectRestrictionChanges() {
 
 bool Provider::sectionHasFloatingHeader() {
 	switch (_type) {
+	case Type::Media:
 	case Type::Photo:
 	case Type::GIF:
 	case Type::Video:
@@ -149,6 +162,7 @@ bool Provider::sectionHasFloatingHeader() {
 
 QString Provider::sectionTitle(not_null<const BaseLayout*> item) {
 	switch (_type) {
+	case Type::Media:
 	case Type::Photo:
 	case Type::GIF:
 	case Type::Video:
@@ -173,6 +187,7 @@ bool Provider::sectionItemBelongsHere(
 	const auto sectionDate = previous->dateTime().date();
 
 	switch (_type) {
+	case Type::Media:
 	case Type::Photo:
 	case Type::GIF:
 	case Type::Video:
@@ -488,6 +503,38 @@ std::unique_ptr<BaseLayout> Provider::createLayout(
 		return MediaOptions{ .spoiler = media && media->hasSpoiler() };
 	};
 	switch (type) {
+	case Type::Media: {
+		const auto media = item->media();
+		const auto mediaOptions = MediaOptions{
+			.spoiler = media && media->hasSpoiler(),
+			.preserveAspectRatio = true,
+			.autoRevealSpoiler = true,
+			.autoplay = [controller = _controller] {
+				return controller->mediaVideoAutoplay();
+			},
+		};
+		if (const auto photo = getPhoto()) {
+			return std::make_unique<Photo>(
+				delegate,
+				item,
+				photo,
+				mediaOptions);
+		} else if (const auto file = getFile()) {
+			if (file->isGifv()) {
+				return std::make_unique<Gif>(
+					delegate,
+					item,
+					file,
+					mediaOptions);
+			}
+			return std::make_unique<Video>(
+				delegate,
+				item,
+				file,
+				mediaOptions);
+		}
+		return nullptr;
+	}
 	case Type::Photo:
 		if (const auto photo = getPhoto()) {
 			return std::make_unique<Photo>(

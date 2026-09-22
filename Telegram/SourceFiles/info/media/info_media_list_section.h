@@ -85,6 +85,7 @@ private:
 		not_null<BaseLayout*>> _byItem;
 	int _itemsLeft = 0;
 	int _itemsTop = 0;
+	int _width = 0;
 	int _itemWidth = 0;
 	int _itemHeight = 0;
 	int _itemsInRow = 1;
@@ -92,6 +93,7 @@ private:
 	int _top = 0;
 	int _height = 0;
 	bool _canReorder = false;
+	std::vector<QRect> _waterfallRects;
 
 	Mosaic::Layout::MosaicLayout<BaseLayout> _mosaic;
 

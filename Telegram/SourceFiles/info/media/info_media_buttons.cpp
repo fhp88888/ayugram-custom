@@ -46,6 +46,7 @@ namespace {
 [[nodiscard]] bool SeparateSupported(Storage::SharedMediaType type) {
 	using Type = Storage::SharedMediaType;
 	return (type == Type::Photo)
+		|| (type == Type::Media)
 		|| (type == Type::Video)
 		|| (type == Type::File)
 		|| (type == Type::MusicFile)
@@ -105,6 +106,7 @@ void AddContextMenuToButton(
 
 tr::phrase<lngtag_count> MediaTextPhrase(Type type) {
 	switch (type) {
+	case Type::Media: return tr::lng_profile_media;
 	case Type::Photo: return tr::lng_profile_photos;
 	case Type::GIF: return tr::lng_profile_gifs;
 	case Type::Video: return tr::lng_profile_videos;
@@ -188,6 +190,9 @@ not_null<Ui::SettingsButton*> AddButton(
 		}
 		if (openInWindow
 			&& (base::IsCtrlPressed() || mouse == Qt::MiddleButton)) {
+			return openInWindow();
+		}
+		if (type == Type::Media && openInWindow) {
 			return openInWindow();
 		}
 		const auto topic = topicRootId

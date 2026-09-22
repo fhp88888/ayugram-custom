@@ -3471,6 +3471,9 @@ auto OverlayWidget::sharedMediaType() const
 -> std::optional<SharedMediaType> {
 	using Type = SharedMediaType;
 	if (_message) {
+		if (_sharedMediaTypeOverride) {
+			return _sharedMediaTypeOverride;
+		}
 		if (const auto media = _message->media()) {
 			if (media->webpage() || media->invoice()) {
 				return std::nullopt;
@@ -4137,6 +4140,7 @@ void OverlayWidget::show(OpenRequest request) {
 	const auto contextItem = request.item();
 	const auto contextPeer = request.peer();
 	const auto contextTopicRootId = request.topicRootId();
+	_sharedMediaTypeOverride = request.sharedMediaType();
 	_drawButtonEnabled = request.showDrawButton();
 	if (!request.continueStreaming() && !request.startTime() && !_reShow) {
 		if (_message && (_message == contextItem)) {

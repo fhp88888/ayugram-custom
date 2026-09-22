@@ -59,6 +59,7 @@ int MinItemHeight(Type type, int width) {
 	auto &songSt = st::overviewFileLayout;
 
 	switch (type) {
+	case Type::Media:
 	case Type::Photo:
 	case Type::GIF:
 	case Type::Video:

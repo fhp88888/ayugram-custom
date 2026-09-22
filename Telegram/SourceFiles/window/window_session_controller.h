@@ -102,6 +102,10 @@ namespace Settings {
 struct HighlightArgs;
 } // namespace Settings
 
+namespace Storage {
+enum class SharedMediaType : signed char;
+} // namespace Storage
+
 namespace Window {
 
 using GifPauseReason = ChatHelpers::PauseReason;
@@ -175,6 +179,7 @@ struct SectionShow {
 	, animated(animated)
 	, activation(activation) {
 	}
+
 	SectionShow(
 		anim::type animated,
 		anim::activation activation = anim::activation::normal)
@@ -574,6 +579,7 @@ public:
 		MsgId topicRootId;
 		PeerId monoforumPeerId;
 		bool showDrawButton = false;
+		std::optional<Storage::SharedMediaType> sharedMediaType = std::nullopt;
 	};
 	void openPhoto(
 		not_null<PhotoData*> photo,

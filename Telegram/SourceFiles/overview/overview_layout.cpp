@@ -17,6 +17,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_peer.h"
 #include "data/data_photo_media.h"
 #include "data/data_document_media.h"
+#include "data/data_streaming.h"
 #include "data/data_file_click_handler.h"
 #include "ui/boxes/confirm_box.h"
 #include "lang/lang_keys.h"
@@ -25,6 +26,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_session.h"
 #include "media/audio/media_audio.h"
 #include "media/player/media_player_instance.h"
+#include "media/streaming/media_streaming_instance.h"
+#include "media/streaming/media_streaming_player.h"
 #include "storage/localstorage.h"
 #include "history/history.h"
 #include "history/history_item.h"
@@ -64,10 +67,31 @@ TextParseOptions _documentNameOptions = {
 
 constexpr auto kMaxInlineArea = 1280 * 720;
 constexpr auto kStoryRatio = 1.46;
+constexpr auto kAutoRevealSpoilerDelay = crl::time(1000);
+constexpr auto kAutoRevealSpoilerCheckInterval = crl::time(100);
+constexpr auto kAutoRevealSpoilerPaintTolerance = crl::time(250);
 
 [[nodiscard]] bool CanPlayInline(not_null<DocumentData*> document) {
 	const auto dimensions = document->dimensions;
 	return dimensions.width() * dimensions.height() <= kMaxInlineArea;
+}
+
+[[nodiscard]] int WaterfallMediaHeight(
+		int width,
+		int sourceWidth,
+		int sourceHeight) {
+	if (sourceWidth <= 0 || sourceHeight <= 0) {
+		return std::clamp(
+			width,
+			st::overviewMediaWaterfallMinHeight,
+			st::overviewMediaWaterfallMaxHeight);
+	}
+	const auto scaled = float64(width) * sourceHeight / sourceWidth;
+	const auto safe = std::clamp(
+		scaled,
+		float64(st::overviewMediaWaterfallMinHeight),
+		float64(st::overviewMediaWaterfallMaxHeight));
+	return qRound(safe);
 }
 
 [[nodiscard]] QImage CropMediaFrame(QImage image, int width, int height) {
@@ -188,6 +212,56 @@ void ItemBase::ensureCheckboxCreated() {
 	_check = std::make_unique<Checkbox>(repaint, checkboxStyle());
 }
 
+void ItemBase::setAutoRevealSpoiler(bool enabled) {
+	_autoRevealSpoiler = enabled;
+}
+
+void ItemBase::checkAutoRevealSpoiler() {
+	if (!_autoRevealSpoiler) {
+		return;
+	}
+	const auto media = parent()->media();
+	if (parent()->hasUnpaidContent() || (media && media->ttlSeconds())) {
+		return;
+	}
+	const auto now = crl::now();
+	_autoRevealSpoilerLastPainted = now;
+	if (_autoRevealSpoilerTimer && _autoRevealSpoilerTimer->isActive()) {
+		return;
+	}
+	_autoRevealSpoilerVisibleSince = now;
+	const auto weak = base::make_weak(this);
+	if (!_autoRevealSpoilerTimer) {
+		_autoRevealSpoilerTimer = std::make_unique<base::Timer>([weak] {
+			const auto item = weak.get();
+			if (!item) {
+				return;
+			}
+			const auto now = crl::now();
+			if (now - item->_autoRevealSpoilerLastPainted
+					> kAutoRevealSpoilerPaintTolerance) {
+				item->cancelAutoRevealSpoiler();
+				return;
+			}
+			if (now - item->_autoRevealSpoilerVisibleSince
+					>= kAutoRevealSpoilerDelay) {
+				item->cancelAutoRevealSpoiler();
+				item->clearSpoiler();
+				return;
+			}
+			item->delegate()->repaintItem(item);
+		});
+	}
+	_autoRevealSpoilerTimer->callEach(kAutoRevealSpoilerCheckInterval);
+}
+
+void ItemBase::cancelAutoRevealSpoiler() {
+	_autoRevealSpoilerVisibleSince = 0;
+	if (_autoRevealSpoilerTimer) {
+		_autoRevealSpoilerTimer->cancel();
+	}
+}
+
 void RadialProgressItem::setDocumentLinks(
 		not_null<DocumentData*> document,
 		bool forceOpen) {
@@ -300,6 +374,7 @@ Photo::Photo(
 	})
 	: nullptr)
 , _sensitiveSpoiler(parent->isMediaSensitive() ? 1 : 0)
+, _preserveAspectRatio(options.preserveAspectRatio)
 , _story(options.story)
 , _storyPinned(options.storyPinned)
 , _storyShowPinned(options.storyShowPinned)
@@ -312,6 +387,7 @@ Photo::Photo(
 		})),
 		parent)
 	: makeOpenPhotoHandler()) {
+	setAutoRevealSpoiler(options.autoRevealSpoiler);
 	if (_data->inlineThumbnailBytes().isEmpty()
 		&& (_data->hasExact(Data::PhotoSize::Small)
 			|| _data->hasExact(Data::PhotoSize::Thumbnail))) {
@@ -337,15 +413,28 @@ void Photo::initDimensions() {
 }
 
 int32 Photo::resizeGetHeight(int32 width) {
-	width = qMin(width, _maxw);
+	if (!_preserveAspectRatio) {
+		width = qMin(width, _maxw);
+	}
 	if (_width != width) {
 		_width = width;
-		_height = _story ? qRound(_width * kStoryRatio) : _width;
+		const auto height = _story
+			? qRound(_width * kStoryRatio)
+			: _preserveAspectRatio
+			? WaterfallMediaHeight(
+				_width,
+				_data->width(),
+				_data->height())
+			: _width;
+		_height = height;
 	}
 	return _height;
 }
 
 void Photo::paint(Painter &p, const QRect &clip, TextSelection selection, const PaintContext *context) {
+	if (_spoiler) {
+		checkAutoRevealSpoiler();
+	}
 	const auto selected = (selection == FullSelection);
 	const auto widthChanged = (_pix.width()
 		!= (_width * style::DevicePixelRatio()));
@@ -448,6 +537,7 @@ void Photo::ensureDataMediaCreated() const {
 
 void Photo::clearSpoiler() {
 	if (_spoiler) {
+		cancelAutoRevealSpoiler();
 		_spoiler = nullptr;
 		_sensitiveSpoiler = false;
 		_pix = QImage();
@@ -493,6 +583,7 @@ Video::Video(
 : RadialProgressItem(delegate, parent)
 , _data(video)
 , _videoCover(LookupVideoCover(video, parent))
+, _autoplay(std::move(options.autoplay))
 , _duration(Ui::FormatDurationText(_data->duration() / 1000))
 , _spoiler((options.spoiler || parent->isMediaSensitive())
 	? std::make_unique<Ui::SpoilerAnimation>([=] {
@@ -500,11 +591,13 @@ Video::Video(
 	})
 	: nullptr)
 , _sensitiveSpoiler(parent->isMediaSensitive() ? 1 : 0)
+, _preserveAspectRatio(options.preserveAspectRatio)
 , _story(options.story)
 , _storyPinned(options.storyPinned)
 , _storyShowPinned(options.storyShowPinned)
 , _storyHidden(options.storyHidden)
 , _storyShowHidden(options.storyShowHidden) {
+	setAutoRevealSpoiler(options.autoRevealSpoiler);
 	setDocumentLinks(_data);
 	if (_sensitiveSpoiler) {
 		_openl = HistoryView::MakeSensitiveMediaLink(
@@ -531,10 +624,21 @@ void Video::initDimensions() {
 }
 
 int32 Video::resizeGetHeight(int32 width) {
-	width = qMin(width, _maxw);
+	if (!_preserveAspectRatio) {
+		width = qMin(width, _maxw);
+	}
 	if (_width != width) {
 		_width = width;
-		_height = _story ? qRound(_width * kStoryRatio) : _width;
+		const auto dimensions = _data->dimensions;
+		const auto height = _story
+			? qRound(_width * kStoryRatio)
+			: _preserveAspectRatio
+			? WaterfallMediaHeight(
+				_width,
+				dimensions.width(),
+				dimensions.height())
+			: _width;
+		_height = height;
 	}
 	return _height;
 }
@@ -544,7 +648,23 @@ void Video::paint(
 		const QRect &clip,
 		TextSelection selection,
 		const PaintContext *context) {
+	if (_spoiler) {
+		checkAutoRevealSpoiler();
+	}
 	ensureDataMediaCreated();
+	const auto autoplay = _autoplay
+		&& _autoplay()
+		&& !_spoiler
+		&& delegate()->autoplayVideoAllowed(this);
+	if (autoplay) {
+		checkStreaming(context->paused);
+	} else if (_streamed || _streamingFailed) {
+		_streamed = nullptr;
+		_streamingFailed = false;
+	}
+	const auto animating = _streamed
+		&& _streamed->player().ready()
+		&& !_streamed->player().videoSize().isEmpty();
 
 	const auto selected = (selection == FullSelection);
 	const auto blurred = _videoCover
@@ -584,7 +704,17 @@ void Video::paint(
 		_pixBlurred = !(thumbnail || good);
 	}
 
-	if (_pix.isNull()) {
+	if (animating) {
+		auto request = Media::Streaming::FrameRequest();
+		request.outer = QSize(_width, _height) * style::DevicePixelRatio();
+		request.resize = request.outer;
+		p.drawImage(
+			QRect(0, 0, _width, _height),
+			_streamed->frame(request));
+		if (!context->paused) {
+			_streamed->markFrameShown();
+		}
+	} else if (_pix.isNull()) {
 		p.fillRect(0, 0, _width, _height, st::overviewPhotoBg);
 	} else {
 		p.drawImage(0, 0, _pix);
@@ -696,6 +826,7 @@ void Video::ensureDataMediaCreated() const {
 
 void Video::clearSpoiler() {
 	if (_spoiler) {
+		cancelAutoRevealSpoiler();
 		_spoiler = nullptr;
 		_sensitiveSpoiler = false;
 		_pix = QImage();
@@ -711,6 +842,10 @@ void Video::maybeClearSensitiveSpoiler() {
 }
 
 void Video::itemDataChanged() {
+	if (_streamingFailed) {
+		_streamed = nullptr;
+		_streamingFailed = false;
+	}
 	const auto pinned = _storyShowPinned && parent()->isPinned();
 	const auto hidden = _storyShowHidden && !parent()->storyInProfile();
 	if (_storyPinned != pinned || _storyHidden != hidden) {
@@ -721,7 +856,58 @@ void Video::itemDataChanged() {
 }
 
 void Video::clearHeavyPart() {
+	clearAutoplay();
 	_dataMedia = nullptr;
+}
+
+void Video::clearAutoplay() {
+	_streamed = nullptr;
+	_streamingFailed = false;
+}
+
+void Video::setPosition(int32 position) {
+	AbstractLayoutItem::setPosition(position);
+	if (position < 0) {
+		clearAutoplay();
+	}
+}
+
+void Video::checkStreaming(bool paused) {
+	if (!_streamed && !_streamingFailed) {
+		const auto shared = _data->owner().streaming().sharedDocument(
+			_data,
+			getItem()->fullId());
+		if (!shared) {
+			return;
+		}
+		_streamed = std::make_unique<Media::Streaming::Instance>(
+			std::move(shared),
+			[=] { delegate()->repaintItem(this); });
+		_streamed->player().updates(
+		) | rpl::on_next_error([=](Media::Streaming::Update &&update) {
+			delegate()->repaintItem(this);
+		}, [=](Media::Streaming::Error &&error) {
+			_streamingFailed = true;
+			delegate()->repaintItem(this);
+		}, _streamed->lifetime());
+	}
+	if (!_streamed || _streamed->failed()) {
+		return;
+	} else if (paused) {
+		if (_streamed->active() && !_streamed->paused()) {
+			_streamed->pause();
+		}
+		return;
+	} else if (_streamed->paused()) {
+		_streamed->resume();
+	}
+	if (!_streamed->active()) {
+		auto options = Media::Streaming::PlaybackOptions();
+		options.mode = Media::Streaming::Mode::Video;
+		options.loop = true;
+		options.waitForMarkAsShown = true;
+		_streamed->play(options);
+	}
 }
 
 float64 Video::dataProgress() const {
@@ -2081,17 +2267,20 @@ Link::LinkEntry::LinkEntry(const QString &url, const QString &text)
 
 // Copied from inline_bot_layout_internal.
 Gif::Gif(
-	not_null<Delegate*> delegate,
-	not_null<HistoryItem*> parent,
-	not_null<DocumentData*> gif)
+		not_null<Delegate*> delegate,
+		not_null<HistoryItem*> parent,
+		not_null<DocumentData*> gif,
+		MediaOptions options)
 : RadialProgressItem(delegate, parent)
 , _data(gif)
-, _spoiler(parent->isMediaSensitive()
+, _spoiler((options.spoiler || parent->isMediaSensitive())
 	? std::make_unique<Ui::SpoilerAnimation>([=] {
 		delegate->repaintItem(this);
 	})
 	: nullptr)
-, _sensitiveSpoiler(parent->isMediaSensitive() ? 1 : 0) {
+, _sensitiveSpoiler(parent->isMediaSensitive() ? 1 : 0)
+, _preserveAspectRatio(options.preserveAspectRatio) {
+	setAutoRevealSpoiler(options.autoRevealSpoiler);
 	setDocumentLinks(_data, true);
 	if (_sensitiveSpoiler) {
 		_openl = HistoryView::MakeSensitiveMediaLink(
@@ -2133,15 +2322,24 @@ void Gif::initDimensions() {
 
 int32 Gif::resizeGetHeight(int32 width) {
 	_width = width;
-	_height = _minh;
+	_height = (_preserveAspectRatio && contentWidth() > 0)
+		? WaterfallMediaHeight(
+			_width,
+			contentWidth(),
+			contentHeight())
+		: _minh;
 	return _height;
+}
+
+int Gif::displayHeight() const {
+	return _preserveAspectRatio ? _height : st::inlineMediaHeight;
 }
 
 QSize Gif::countFrameSize() const {
 	const auto animating = (_gif && _gif->ready());
 	auto framew = animating ? _gif->width() : contentWidth();
 	auto frameh = animating ? _gif->height() : contentHeight();
-	const auto height = st::inlineMediaHeight;
+	const auto height = displayHeight();
 	const auto maxSize = st::maxStickerSize;
 	if (framew * height > frameh * _width) {
 		if (framew < maxSize || frameh > height) {
@@ -2183,7 +2381,7 @@ void Gif::clipCallback(Media::Clip::Notification notification) {
 				} else {
 					_gif->start({
 						.frame = countFrameSize(),
-						.outer = { _width, st::inlineMediaHeight },
+						.outer = { _width, displayHeight() },
 					});
 				}
 			} else if (_gif->autoPausedGif()
@@ -2205,6 +2403,7 @@ void Gif::clipCallback(Media::Clip::Notification notification) {
 
 void Gif::clearSpoiler() {
 	if (_spoiler) {
+		cancelAutoRevealSpoiler();
 		_spoiler = nullptr;
 		_sensitiveSpoiler = false;
 		_thumb = QImage();
@@ -2256,6 +2455,9 @@ void Gif::paint(
 		const QRect &clip,
 		TextSelection selection,
 		const PaintContext *context) {
+	if (_spoiler) {
+		checkAutoRevealSpoiler();
+	}
 	const auto document = _data;
 	ensureDataMediaCreated();
 	const auto preview = Data::VideoPreviewState(_dataMedia.get());
@@ -2286,7 +2488,7 @@ void Gif::paint(
 	const auto radial = isRadialAnimation();
 
 	const auto frame = countFrameSize();
-	const auto r = QRect(0, 0, _width, st::inlineMediaHeight);
+	const auto r = QRect(0, 0, _width, displayHeight());
 	if (animating) {
 		const auto pixmap = _gif->current({
 			.frame = frame,

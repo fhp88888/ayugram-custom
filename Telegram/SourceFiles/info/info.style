@@ -249,6 +249,13 @@ infoTopBar: InfoTopBar {
 infoTopBarScale: 0.7;
 infoTopBarDuration: 150;
 
+infoMediaAutoplayCheckbox: Checkbox(defaultCheckbox) {
+	margin: margins(0px, 0px, 0px, 0px);
+	checkPosition: point(0px, 0px);
+}
+infoMediaAutoplayPadding: margins(16px, 16px, 16px, 8px);
+infoMediaAutoplayMaxWidth: 220px;
+
 infoLayerTopMinimal: 20px;
 infoLayerTopMaximal: 40px;
 infoLayerTopBarHeight: 56px;
@@ -652,6 +659,7 @@ infoIconAddMember: icon {{ "info/info_add_member", infoIconFg }};
 infoIconBotBalance: icon {{ "menu/earn", infoIconFg, point(5px, 5px) }};
 infoIconNotifications: icon {{ "info/info_notifications", infoIconFg }};
 infoIconMediaPhoto: icon {{ "info/info_media_photo", infoIconFg }};
+infoIconMedia: icon {{ "menu/all_media", infoIconFg, point(4px, 4px) }};
 infoIconMediaVideo: icon {{ "info/info_media_video", infoIconFg }};
 infoIconMediaGif: icon {{ "info/info_media_gif", infoIconFg }};
 infoIconMediaFile: icon {{ "info/info_media_file", infoIconFg }};

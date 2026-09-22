@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
+#include "base/timer.h"
 #include "layout/layout_item_base.h"
 #include "layout/layout_document_generic_preview.h"
 #include "media/clip/media_clip_reader.h"
@@ -30,6 +31,10 @@ class DocumentMedia;
 namespace Ui {
 class SpoilerAnimation;
 } // namespace Ui
+
+namespace Media::Streaming {
+class Instance;
+} // namespace Media::Streaming
 
 namespace Overview::Layout {
 
@@ -74,6 +79,10 @@ public:
 	}
 	virtual void clearHeavyPart() {
 	}
+	virtual void clearAutoplay() {
+	}
+	virtual void clearSpoiler() {
+	}
 
 	virtual void maybeClearSensitiveSpoiler() {
 	}
@@ -91,6 +100,9 @@ protected:
 		bool selected,
 		const PaintContext *context);
 	[[nodiscard]] virtual const style::RoundCheckbox &checkboxStyle() const;
+	void setAutoRevealSpoiler(bool enabled);
+	void checkAutoRevealSpoiler();
+	void cancelAutoRevealSpoiler();
 
 private:
 	void ensureCheckboxCreated();
@@ -99,6 +111,10 @@ private:
 	const not_null<HistoryItem*> _parent;
 	const QDateTime _dateTime;
 	std::unique_ptr<Checkbox> _check;
+	std::unique_ptr<base::Timer> _autoRevealSpoilerTimer;
+	crl::time _autoRevealSpoilerVisibleSince = 0;
+	crl::time _autoRevealSpoilerLastPainted = 0;
+	bool _autoRevealSpoiler = false;
 
 };
 
@@ -112,9 +128,6 @@ public:
 	RadialProgressItem(const RadialProgressItem &other) = delete;
 
 	void clickHandlerActiveChanged(const ClickHandlerPtr &action, bool active) override;
-
-	virtual void clearSpoiler() {
-	}
 
 	~RadialProgressItem();
 
@@ -189,6 +202,9 @@ struct Info : RuntimeComponent<Info, LayoutItemBase> {
 
 struct MediaOptions {
 	bool spoiler = false;
+	bool preserveAspectRatio = false;
+	bool autoRevealSpoiler = false;
+	Fn<bool()> autoplay;
 	bool story = false;
 	bool storyPinned = false;
 	bool storyShowPinned = false;
@@ -221,7 +237,7 @@ private:
 	void ensureDataMediaCreated() const;
 	void setPixFrom(not_null<Image*> image);
 	[[nodiscard]] ClickHandlerPtr makeOpenPhotoHandler();
-	void clearSpoiler();
+	void clearSpoiler() override;
 
 	const not_null<PhotoData*> _data;
 	mutable std::shared_ptr<Data::PhotoMedia> _dataMedia;
@@ -231,6 +247,7 @@ private:
 	QImage _hiddenBgCache;
 	bool _goodLoaded : 1 = false;
 	bool _sensitiveSpoiler : 1 = false;
+	bool _preserveAspectRatio : 1 = false;
 	bool _story : 1 = false;
 	bool _storyPinned : 1 = false;
 	bool _storyShowPinned : 1 = false;
@@ -246,7 +263,8 @@ public:
 	Gif(
 		not_null<Delegate*> delegate,
 		not_null<HistoryItem*> parent,
-		not_null<DocumentData*> gif);
+		not_null<DocumentData*> gif,
+		MediaOptions options = {});
 	~Gif();
 
 	void initDimensions() override;
@@ -276,6 +294,7 @@ private:
 	QSize countFrameSize() const;
 	int contentWidth() const;
 	int contentHeight() const;
+	int displayHeight() const;
 
 	void validateThumbnail(
 		Image *image,
@@ -301,6 +320,7 @@ private:
 	QImage _thumb;
 	bool _thumbGood = false;
 	bool _sensitiveSpoiler = false;
+	bool _preserveAspectRatio = false;
 
 };
 
@@ -322,7 +342,9 @@ public:
 
 	void itemDataChanged() override;
 	void clearHeavyPart() override;
+	void clearAutoplay() override;
 	void clearSpoiler() override;
+	void setPosition(int32 position) override;
 
 	void maybeClearSensitiveSpoiler() override;
 
@@ -333,6 +355,7 @@ protected:
 	bool iconAnimated() const override;
 
 private:
+	void checkStreaming(bool paused);
 	void ensureDataMediaCreated() const;
 	void updateStatusText();
 
@@ -341,6 +364,9 @@ private:
 	mutable std::shared_ptr<Data::DocumentMedia> _dataMedia;
 	mutable std::shared_ptr<Data::PhotoMedia> _videoCoverMedia;
 	StatusText _status;
+	std::unique_ptr<Media::Streaming::Instance> _streamed;
+	Fn<bool()> _autoplay;
+	bool _streamingFailed = false;
 
 	QString _duration;
 	std::unique_ptr<Ui::SpoilerAnimation> _spoiler;
@@ -349,6 +375,7 @@ private:
 	QImage _hiddenBgCache;
 	bool _pixBlurred : 1 = true;
 	bool _sensitiveSpoiler : 1 = false;
+	bool _preserveAspectRatio : 1 = false;
 	bool _story : 1 = false;
 	bool _storyPinned : 1 = false;
 	bool _storyShowPinned : 1 = false;

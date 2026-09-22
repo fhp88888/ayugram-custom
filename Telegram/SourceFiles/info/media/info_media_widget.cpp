@@ -48,6 +48,8 @@ Type TabIndexToType(int index) {
 
 tr::phrase<> SharedMediaTitle(Type type) {
 	switch (type) {
+	case Type::Media:
+		return tr::lng_media_type_media;
 	case Type::Photo:
 		return tr::lng_media_type_photos;
 	case Type::GIF:

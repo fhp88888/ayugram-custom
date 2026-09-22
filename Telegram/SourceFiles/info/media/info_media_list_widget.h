@@ -94,6 +94,7 @@ public:
 	void unregisterHeavyItem(not_null<const BaseLayout*> item) override;
 	void repaintItem(not_null<const BaseLayout*> item) override;
 	bool itemVisible(not_null<const BaseLayout*> item) override;
+	bool autoplayVideoAllowed(not_null<const BaseLayout*> item) override;
 	not_null<StickerPremiumMark*> hiddenMark() override;
 
 	// AbstractTooltipShower interface

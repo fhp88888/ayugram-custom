@@ -86,6 +86,7 @@ namespace Media {
 namespace {
 
 constexpr auto kMediaCountForSearch = 10;
+constexpr auto kMaxAutoplayVideos = 3;
 
 } // namespace
 
@@ -150,6 +151,7 @@ ListWidget::DateBadge::DateBadge(
 : check(std::move(checkCallback))
 , hideTimer(std::move(hideCallback))
 , goodType(type == Type::Photo
+	|| type == Type::Media
 	|| type == Type::Video
 	|| type == Type::PhotoVideo
 	|| type == Type::GIF) {
@@ -593,6 +595,38 @@ bool ListWidget::itemVisible(not_null<const BaseLayout*> item) {
 	return true;
 }
 
+bool ListWidget::autoplayVideoAllowed(
+		not_null<const BaseLayout*> item) {
+	if (_provider->type() != Type::Media
+		|| !_controller->mediaVideoAutoplay()) {
+		return false;
+	}
+	auto visibleVideos = 0;
+	for (const auto &section : _sections) {
+		for (const auto candidate : section.items()) {
+			const auto media = candidate->getItem()->media();
+			const auto document = media ? media->document() : nullptr;
+			if (!document
+				|| !document->isVideoFile()
+				|| document->isGifv()) {
+				continue;
+			}
+			const auto found = foundItemInSection(
+				section.findItemDetails(candidate),
+				section);
+			const auto visible = found.geometry.top() < _visibleBottom
+				&& found.geometry.bottom() >= _visibleTop;
+			if (!visible) {
+				continue;
+			} else if (candidate == item) {
+				return visibleVideos < kMaxAutoplayVideos;
+			}
+			++visibleVideos;
+		}
+	}
+	return false;
+}
+
 not_null<StickerPremiumMark*> ListWidget::hiddenMark() {
 	return _hiddenMark.get();
 }
@@ -621,7 +655,15 @@ void ListWidget::openPhoto(not_null<PhotoData*> photo, FullMsgId id) {
 	};
 	_controller->parentController()->openPhoto(
 		photo,
-		{ id, topicRootId(), monoforumPeerId(), showDrawButton() },
+		{
+			id,
+			topicRootId(),
+			monoforumPeerId(),
+			showDrawButton(),
+			(_provider->type() == Type::Media)
+				? std::optional(Type::Media)
+				: std::nullopt,
+		},
 		_controller->storiesPeer() ? &context : nullptr);
 }
 
@@ -636,7 +678,15 @@ void ListWidget::openDocument(
 	_controller->parentController()->openDocument(
 		document,
 		showInMediaView,
-		{ id, topicRootId(), monoforumPeerId(), showDrawButton() },
+		{
+			id,
+			topicRootId(),
+			monoforumPeerId(),
+			showDrawButton(),
+			(_provider->type() == Type::Media)
+				? std::optional(Type::Media)
+				: std::nullopt,
+		},
 		_controller->storiesPeer() ? &context : nullptr);
 }
 
@@ -811,6 +861,12 @@ void ListWidget::visibleTopBottomUpdated(
 
 	checkMoveToOtherViewer();
 	clearHeavyItems();
+	for (const auto item : _heavyLayouts) {
+		if (!autoplayVideoAllowed(item)) {
+			const_cast<BaseLayout*>(item.get())->clearAutoplay();
+		}
+	}
+	update();
 
 	if (_dateBadge->goodType) {
 		updateDateBadgeFor(_visibleTop);

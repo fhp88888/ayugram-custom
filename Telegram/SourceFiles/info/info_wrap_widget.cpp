@@ -25,11 +25,13 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/menu/menu_add_action_callback.h"
 #include "ui/widgets/menu/menu_add_action_callback_factory.h"
 #include "ui/widgets/menu/menu_item_base.h"
-#include "ui/widgets/discrete_sliders.h"
 #include "ui/widgets/buttons.h"
-#include "ui/widgets/shadow.h"
+#include "ui/widgets/checkbox.h"
+#include "ui/widgets/discrete_sliders.h"
 #include "ui/widgets/popup_menu.h"
+#include "ui/widgets/shadow.h"
 #include "ui/wrap/fade_wrap.h"
+#include "ui/wrap/padding_wrap.h"
 #include "ui/search_field_controller.h"
 #include "ui/ui_utility.h"
 #include "core/application.h"
@@ -93,6 +95,7 @@ const style::InfoTopBar &TopBarStyle(Wrap wrap) {
 		using Type = Storage::SharedMediaType;
 		return [&] {
 			switch (type) {
+			case Type::Media: return tr::lng_media_selected_media;
 			case Type::Photo: return tr::lng_media_selected_photo;
 			case Type::GIF: return tr::lng_media_selected_gif;
 			case Type::Video: return tr::lng_media_selected_video;
@@ -418,6 +421,27 @@ void WrapWidget::createTopBar() {
 			search,
 			_controller->searchEnabledByContent(),
 			_controller->takeSearchStartsFocused());
+	}
+	if (_controller->section().type() == Section::Type::Media
+		&& _controller->section().mediaType()
+			== Section::MediaType::Media) {
+		auto autoplay = object_ptr<Ui::Checkbox>(
+			_topBar,
+			tr::lng_media_video_autoplay(),
+			_controller->mediaVideoAutoplay(),
+			st::infoMediaAutoplayCheckbox);
+		const auto raw = autoplay.data();
+		raw->setAllowTextLines(1);
+		raw->resizeToNaturalWidth(st::infoMediaAutoplayMaxWidth);
+		raw->checkedChanges(
+		) | rpl::on_next([=](bool enabled) {
+			_controller->setMediaVideoAutoplay(enabled);
+		}, raw->lifetime());
+		_topBar->addButton(
+			base::make_unique_q<Ui::PaddingWrap<Ui::Checkbox>>(
+				_topBar,
+				std::move(autoplay),
+				st::infoMediaAutoplayPadding));
 	}
 	_topBar->lower();
 	_topBar->resizeToWidth(width());

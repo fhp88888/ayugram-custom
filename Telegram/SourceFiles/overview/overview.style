@@ -59,6 +59,8 @@ overviewCheckSkip: 5px;
 
 overviewPhotoBg: windowBgOver;
 overviewPhotoMinSize: 90px;
+overviewMediaWaterfallMinHeight: 72px;
+overviewMediaWaterfallMaxHeight: 990px;
 overviewVideoBg: imageBg;
 
 overviewFileThumbBg: imageBg;

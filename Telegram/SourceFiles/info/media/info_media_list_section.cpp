@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "info/media/info_media_list_section.h"
 
+#include <array>
+#include <limits>
 #include "storage/storage_shared_media.h"
 #include "layout/layout_selection.h"
 #include "ui/rect.h"
@@ -18,6 +20,7 @@ namespace Info::Media {
 namespace {
 
 constexpr auto kFloatingHeaderAlpha = 0.9;
+constexpr auto kMediaColumns = 3;
 
 } // namespace
 
@@ -83,6 +86,8 @@ void ListSection::finishSection() {
 		});
 		_mosaic.setRightSkip(st::infoMediaSkip);
 		_mosaic.addItems(_items);
+	} else if (_type == Type::Media) {
+		refreshHeight();
 	}
 }
 
@@ -99,6 +104,9 @@ bool ListSection::belongsHere(
 
 void ListSection::appendItem(not_null<BaseLayout*> item) {
 	_items.push_back(item);
+	if (_type == Type::Media) {
+		_waterfallRects.emplace_back();
+	}
 	_byItem.emplace(item->getItem(), item);
 }
 
@@ -120,6 +128,11 @@ void ListSection::reorderItems(int oldPosition, int newPosition) {
 QRect ListSection::findItemRect(
 		not_null<const BaseLayout*> item) const {
 	const auto position = item->position();
+	if (_type == Type::Media) {
+		return (position >= 0 && position < _waterfallRects.size())
+			? _waterfallRects[position]
+			: QRect();
+	}
 	if (!_mosaic.empty()) {
 		return _mosaic.findRect(position);
 	}
@@ -139,6 +152,26 @@ ListFoundItem ListSection::completeResult(
 ListFoundItem ListSection::findItemByPoint(QPoint point) const {
 	Expects(!_items.empty());
 
+	if (_type == Type::Media) {
+		if (_waterfallRects.size() != _items.size()) {
+			return { _items.front(), QRect(), false };
+		}
+		auto closest = 0;
+		auto closestDistance = std::numeric_limits<int>::max();
+		for (auto i = 0, count = int(_items.size()); i != count; ++i) {
+			const auto &rect = _waterfallRects[i];
+			if (rect.contains(point)) {
+				return { _items[i], rect, true };
+			}
+			const auto distance = qAbs(rect.center().x() - point.x())
+				+ qAbs(rect.center().y() - point.y());
+			if (distance < closestDistance) {
+				closest = i;
+				closestDistance = distance;
+			}
+		}
+		return { _items[closest], _waterfallRects[closest], false };
+	}
 	if (!_mosaic.empty()) {
 		const auto found = _mosaic.findByPoint(point);
 		Assert(found.index != -1);
@@ -247,6 +280,28 @@ void ListSection::paint(
 			outerWidth);
 	}
 	auto localContext = context.layoutContext;
+	if (_type == Type::Media) {
+		const auto count = std::min(_items.size(), _waterfallRects.size());
+		for (auto i = 0; i != count; ++i) {
+			const auto item = _items[i];
+			if (item == context.draggedItem) {
+				continue;
+			}
+			auto rect = _waterfallRects[i];
+			rect.translate(item->shift());
+			if (!rect.intersects(clip)) {
+				continue;
+			}
+			p.translate(rect.topLeft());
+			item->paint(
+				p,
+				clip.translated(-rect.topLeft()),
+				itemSelection(item, context),
+				&localContext);
+			p.translate(-rect.topLeft());
+		}
+		return;
+	}
 	if (!_mosaic.empty()) {
 		const auto paintItem = [&](not_null<BaseLayout*> item, QPoint point) {
 			p.translate(point.x(), point.y());
@@ -357,8 +412,12 @@ int ListSection::oneColumnRightPadding() const {
 }
 
 void ListSection::resizeToWidth(int newWidth) {
+	_width = newWidth;
 	const auto minWidth = st::infoMediaMinGridSize + st::infoMediaSkip * 2;
 	if (newWidth < minWidth) {
+		if (_type == Type::Media) {
+			refreshHeight();
+		}
 		return;
 	}
 
@@ -373,6 +432,17 @@ void ListSection::resizeToWidth(int newWidth) {
 		}
 	};
 	switch (_type) {
+	case Type::Media: {
+		const auto skip = st::infoMediaSkip;
+		_itemsLeft = st::infoMediaLeft;
+		_itemsTop = st::infoMediaSkip;
+		_itemsInRow = kMediaColumns;
+		_itemWidth = (newWidth - _itemsLeft * 2
+			- skip * (_itemsInRow - 1)) / _itemsInRow;
+		for (auto &item : _items) {
+			item->resizeGetHeight(_itemWidth);
+		}
+	} break;
 	case Type::Photo:
 	case Type::Video:
 	case Type::PhotoVideo:
@@ -414,6 +484,28 @@ int ListSection::recountHeight() {
 	auto result = headerHeight();
 
 	switch (_type) {
+	case Type::Media: {
+		auto columns = std::array<int, kMediaColumns>();
+		columns.fill(headerHeight() + _itemsTop);
+		_waterfallRects.resize(_items.size());
+		for (auto i = 0, count = int(_items.size()); i != count; ++i) {
+			const auto column = int(
+				ranges::min_element(columns) - columns.begin());
+			const auto left = _itemsLeft
+				+ column * (_itemWidth + st::infoMediaSkip);
+			const auto item = _items[i];
+			item->setPosition(i);
+			_waterfallRects[i] = style::rtlrect(QRect(
+				left,
+				columns[column],
+				_itemWidth,
+				item->height()),
+				_width);
+			columns[column] += item->height() + st::infoMediaSkip;
+		}
+		_rowsCount = _items.size();
+		return *ranges::max_element(columns);
+	} break;
 	case Type::Photo:
 	case Type::Video:
 	case Type::PhotoVideo:

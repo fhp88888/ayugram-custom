@@ -19,6 +19,10 @@ namespace Window {
 class SessionController;
 } // namespace Window
 
+namespace Storage {
+enum class SharedMediaType : signed char;
+} // namespace Storage
+
 namespace Media::View {
 
 struct OpenRequest {
@@ -32,12 +36,14 @@ public:
 		HistoryItem *item,
 		MsgId topicRootId,
 		PeerId monoforumPeerId,
-		bool showDrawButton = false)
+		bool showDrawButton = false,
+		std::optional<Storage::SharedMediaType> sharedMediaType = std::nullopt)
 	: _controller(controller)
 	, _photo(photo)
 	, _item(item)
 	, _topicRootId(topicRootId)
 	, _monoforumPeerId(monoforumPeerId)
+	, _sharedMediaType(sharedMediaType)
 	, _showDrawButton(showDrawButton) {
 	}
 	OpenRequest(
@@ -57,12 +63,14 @@ public:
 		PeerId monoforumPeerId,
 		bool continueStreaming = false,
 		crl::time startTime = 0,
-		bool showDrawButton = false)
+		bool showDrawButton = false,
+		std::optional<Storage::SharedMediaType> sharedMediaType = std::nullopt)
 	: _controller(controller)
 	, _document(document)
 	, _item(item)
 	, _topicRootId(topicRootId)
 	, _monoforumPeerId(monoforumPeerId)
+	, _sharedMediaType(sharedMediaType)
 	, _continueStreaming(continueStreaming)
 	, _startTime(startTime)
 	, _showDrawButton(showDrawButton) {
@@ -155,6 +163,9 @@ public:
 	[[nodiscard]] bool showDrawButton() const {
 		return _showDrawButton;
 	}
+	[[nodiscard]] std::optional<Storage::SharedMediaType> sharedMediaType() const {
+		return _sharedMediaType;
+	}
 
 private:
 	Window::SessionController *_controller = nullptr;
@@ -166,6 +177,7 @@ private:
 	HistoryItem *_item = nullptr;
 	MsgId _topicRootId = 0;
 	PeerId _monoforumPeerId = 0;
+	std::optional<Storage::SharedMediaType> _sharedMediaType = std::nullopt;
 	std::optional<Data::CloudTheme> _cloudTheme = std::nullopt;
 	bool _continueStreaming = false;
 	crl::time _startTime = 0;

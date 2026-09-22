@@ -610,6 +610,7 @@ private:
 	std::unique_ptr<SharedMedia> _sharedMedia;
 	std::optional<SharedMediaWithLastSlice> _sharedMediaData;
 	std::optional<SharedMediaWithLastSlice::Key> _sharedMediaDataKey;
+	std::optional<SharedMediaType> _sharedMediaTypeOverride;
 	std::unique_ptr<UserPhotos> _userPhotos;
 	std::optional<UserPhotosSlice> _userPhotosData;
 	std::unique_ptr<Collage> _collage;

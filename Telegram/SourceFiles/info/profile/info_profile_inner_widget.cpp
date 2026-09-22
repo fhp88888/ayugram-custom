@@ -426,6 +426,7 @@ object_ptr<Ui::RpWidget> InnerWidget::setupSharedMedia(
 		addPeerGiftsButton(peer, st::infoIconMediaGifts);
 		addSavedSublistButton(peer, st::infoIconMediaSaved);
 	}
+	addMediaButton(MediaType::Media, st::infoIconMedia);
 	addMediaButton(MediaType::Photo, st::infoIconMediaPhoto);
 	addMediaButton(MediaType::Video, st::infoIconMediaVideo);
 	addMediaButton(MediaType::File, st::infoIconMediaFile);

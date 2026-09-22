@@ -107,6 +107,7 @@ void InnerWidget::createTypeButtons() {
 			st::infoSharedMediaButtonIconPosition)->show();
 	};
 
+	addMediaButton(Type::Media, st::infoIconMedia);
 	addMediaButton(Type::Photo, st::infoIconMediaPhoto);
 	addMediaButton(Type::Video, st::infoIconMediaVideo);
 	addMediaButton(Type::File, st::infoIconMediaFile);

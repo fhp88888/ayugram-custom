@@ -280,6 +280,16 @@ public:
 	virtual rpl::producer<QString> mediaSourceQueryValue() const;
 	virtual rpl::producer<QString> searchQueryValue() const;
 
+	[[nodiscard]] bool mediaVideoAutoplay() const {
+		return _mediaVideoAutoplay.current();
+	}
+	[[nodiscard]] rpl::producer<bool> mediaVideoAutoplayValue() const {
+		return _mediaVideoAutoplay.value();
+	}
+	void setMediaVideoAutoplay(bool enabled) {
+		_mediaVideoAutoplay = enabled;
+	}
+
 	void showSection(
 		std::shared_ptr<Window::SectionMemento> memento,
 		const Window::SectionShow &params = Window::SectionShow()) override;
@@ -297,6 +307,7 @@ public:
 
 private:
 	not_null<Window::SessionController*> _parent;
+	rpl::variable<bool> _mediaVideoAutoplay = false;
 
 };
 

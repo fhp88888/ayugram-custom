@@ -1447,12 +1447,17 @@ void SessionNavigation::showByInitialId(
 		clearSectionStack(instant);
 		const auto type = id.sharedMediaType;
 		const auto topic = id.thread->asTopic();
+		if (type == Storage::SharedMediaType::Media) {
+			parent->widget()->setMinimumWidth(st::minWidthMediaWindow);
+			parent->widget()->setMaximumWidth(st::maxWidthMediaWindow);
+		} else {
+			parent->widget()->setMaximumWidth(st::maxWidthSharedMediaWindow);
+		}
 		showSection(
 			(topic
 				? std::make_shared<Info::Memento>(topic, type)
 				: std::make_shared<Info::Memento>(id.thread->peer(), type)),
 			instant);
-		parent->widget()->setMaximumWidth(st::maxWidthSharedMediaWindow);
 		break;
 	}
 	case SeparateType::SavedSublist:
@@ -3268,7 +3273,8 @@ void SessionController::openPhoto(
 		item,
 		message.topicRootId,
 		message.monoforumPeerId,
-		message.showDrawButton));
+		message.showDrawButton,
+		message.sharedMediaType));
 }
 
 void SessionController::openPhoto(
@@ -3329,7 +3335,8 @@ void SessionController::openDocument(
 			message.monoforumPeerId,
 			false,
 			usedTimestamp,
-			message.showDrawButton));
+			message.showDrawButton,
+			message.sharedMediaType));
 		return;
 	}
 	Data::ResolveDocument(

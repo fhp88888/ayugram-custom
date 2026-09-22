@@ -37,6 +37,7 @@ void EmptyWidget::setType(Type type) {
 	_icon = [&] {
 		switch (_type) {
 		case Type::Photo:
+		case Type::Media:
 		case Type::GIF: return &st::infoEmptyPhoto;
 		case Type::Video: return &st::infoEmptyVideo;
 		case Type::MusicFile: return &st::infoEmptyAudio;
@@ -52,6 +53,8 @@ void EmptyWidget::setType(Type type) {
 void EmptyWidget::setSearchQuery(const QString &query) {
 	_text->setText([&] {
 		switch (_type) {
+		case Type::Media:
+			return tr::lng_media_media_empty(tr::now);
 		case Type::Photo:
 			return tr::lng_media_photo_empty(tr::now);
 		case Type::GIF:

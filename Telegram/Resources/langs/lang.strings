@@ -1650,6 +1650,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_profile_saved_stories#other" = "{count} posts";
 "lng_profile_posts#one" = "{count} post";
 "lng_profile_posts#other" = "{count} posts";
+"lng_profile_media#one" = "{count} media item";
+"lng_profile_media#other" = "{count} media items";
 "lng_profile_photos#one" = "{count} photo";
 "lng_profile_photos#other" = "{count} photos";
 "lng_profile_gifs#one" = "{count} GIF";
@@ -1818,6 +1820,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_profile_action_short_manage" = "Manage";
 
 "lng_media_type_photos" = "Photos";
+"lng_media_type_media" = "Media";
 "lng_media_type_gifs" = "GIFs";
 "lng_media_type_videos" = "Videos";
 "lng_media_type_songs" = "Audio files";
@@ -1844,6 +1847,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_media_selected_photo#other" = "{count} Photos";
 "lng_media_selected_gif#one" = "{count} GIF";
 "lng_media_selected_gif#other" = "{count} GIFs";
+"lng_media_selected_media#one" = "{count} Media item";
+"lng_media_selected_media#other" = "{count} Media items";
 "lng_media_selected_video#one" = "{count} Video";
 "lng_media_selected_video#other" = "{count} Videos";
 "lng_media_selected_song#one" = "{count} Audio file";
@@ -1857,6 +1862,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_media_selected_poll#one" = "{count} Poll";
 "lng_media_selected_poll#other" = "{count} Polls";
 "lng_media_photo_empty" = "No photos here yet";
+"lng_media_media_empty" = "No media here yet";
 "lng_media_gif_empty" = "No GIFs here yet";
 "lng_media_video_empty" = "No videos here yet";
 "lng_media_song_empty" = "No music files here yet";
@@ -2887,6 +2893,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_media_download" = "Download";
 "lng_media_cancel" = "Cancel";
 "lng_media_video" = "Video";
+"lng_media_video_autoplay" = "Autoplay videos";
 "lng_media_audio" = "Voice message";
 "lng_media_round" = "Video message";
 

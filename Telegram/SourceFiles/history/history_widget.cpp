@@ -219,6 +219,7 @@ constexpr auto kMessagesPerPage = 50;
 constexpr auto kPreloadHeightsCount = std::max(
 	HistoryView::kMediaPreloadPagesAbove,
 	HistoryView::kMediaPreloadPagesBelow);
+constexpr auto kShortcutScrollSteps = 3;
 constexpr auto kScrollToVoiceAfterScrolledMs = 1000;
 constexpr auto kSkipRepaintWhileScrollMs = 100;
 constexpr auto kShowMembersDropdownTimeoutMs = 300;
@@ -8245,11 +8246,13 @@ void HistoryWidget::keyPressEvent(QKeyEvent *e) {
 		chooseAttach();
 	} else if (e->key() == Qt::Key_J && !commonModifiers) {
 		animatedScrollToY(_scroll->scrollTop()
-			+ _scroll->verticalScrollBar()->singleStep());
+			+ kShortcutScrollSteps
+				* _scroll->verticalScrollBar()->singleStep());
 	} else if (e->key() == Qt::Key_K && !commonModifiers) {
 		animatedScrollToY(std::max(
 			_scroll->scrollTop()
-				- _scroll->verticalScrollBar()->singleStep(),
+				- kShortcutScrollSteps
+					* _scroll->verticalScrollBar()->singleStep(),
 			0));
 	} else if (e->key() == Qt::Key_D && !commonModifiers) {
 		animatedScrollToY(_scroll->scrollTop()

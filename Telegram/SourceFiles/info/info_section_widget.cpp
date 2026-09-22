@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "window/window_adaptive.h"
 #include "window/window_connecting_widget.h"
+#include "window/window_separate_id.h"
 #include "window/window_session_controller.h"
 #include "main/main_session.h"
 #include "info/info_content_widget.h"
@@ -118,6 +119,11 @@ std::shared_ptr<Window::SectionMemento> SectionWidget::createMemento() {
 
 object_ptr<Ui::LayerWidget> SectionWidget::moveContentToLayer(
 		QRect bodyGeometry) {
+	const auto &windowId = controller()->windowId();
+	if (windowId.type == Window::SeparateType::SharedMedia
+		&& windowId.sharedMediaType == Storage::SharedMediaType::Media) {
+		return nullptr;
+	}
 	if (_content->controller()->wrap() != Wrap::Narrow
 		|| width() < LayerWidget::MinimalSupportedWidth()) {
 		return nullptr;

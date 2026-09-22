@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "data/data_shared_media.h"
 
+#include <rpl/combine.h>
 #include "apiwrap.h"
 #include "core/crash_reports.h"
 #include "data/components/scheduled_messages.h"
@@ -24,6 +25,31 @@ namespace {
 
 using Type = Storage::SharedMediaType;
 
+[[nodiscard]] std::optional<int> AddOptional(
+		std::optional<int> a,
+		std::optional<int> b) {
+	return (a && b)
+		? base::make_optional(*a + *b)
+		: std::optional<int>();
+}
+
+[[nodiscard]] SparseIdsSlice MergeMediaSlices(
+		const SparseIdsSlice &photoVideo,
+		const SparseIdsSlice &gifs) {
+	auto ids = base::flat_set<MsgId>();
+	for (auto i = 0; i != photoVideo.size(); ++i) {
+		ids.emplace(photoVideo[i]);
+	}
+	for (auto i = 0; i != gifs.size(); ++i) {
+		ids.emplace(gifs[i]);
+	}
+	return SparseIdsSlice(
+		ids,
+		AddOptional(photoVideo.fullCount(), gifs.fullCount()),
+		AddOptional(photoVideo.skippedBefore(), gifs.skippedBefore()),
+		AddOptional(photoVideo.skippedAfter(), gifs.skippedAfter()));
+}
+
 bool IsItemGoodForType(const not_null<HistoryItem*> item, Type type) {
 	const auto media = item->media();
 	if (!media || media->webpage()) {
@@ -31,7 +57,8 @@ bool IsItemGoodForType(const not_null<HistoryItem*> item, Type type) {
 	}
 	const auto photo = media->photo();
 	const auto photoType = (type == Type::Photo);
-	const auto photoVideoType = (type == Type::PhotoVideo);
+	const auto photoVideoType = (type == Type::PhotoVideo)
+		|| (type == Type::Media);
 	if ((photoType || photoVideoType) && photo) {
 		return true;
 	}
@@ -62,7 +89,7 @@ bool IsItemGoodForType(const not_null<HistoryItem*> item, Type type) {
 		|| (voiceType && voiceDoc)
 		|| (roundType && roundDoc)
 		|| (voiceRoundType && (roundDoc || voiceDoc))
-		|| (gifType && gifDoc)
+		|| ((gifType || type == Type::Media) && gifDoc)
 		|| ((videoType || photoVideoType) && videoDoc)
 		|| (fileType && (document->isTheme()
 			|| document->isImage()
@@ -80,7 +107,8 @@ std::optional<Storage::SharedMediaType> SharedMediaOverviewType(
 	case Type::File:
 	case Type::RoundVoiceFile:
 	case Type::Link:
-	case Type::Poll: return type;
+	case Type::Poll:
+	case Type::Media: return type;
 	}
 	return std::nullopt;
 }
@@ -280,17 +308,25 @@ rpl::producer<SparseIdsMergedSlice> SharedMediaMergedViewer(
 			SparseIdsSlice::Key simpleKey,
 			int limitBefore,
 			int limitAfter) {
-		return SharedMediaViewer(
-			session,
-			Storage::SharedMediaKey(
-				peerId,
-				topicRootId,
-				monoforumPeerId,
-				key.type,
-				simpleKey),
-			limitBefore,
-			limitAfter
-		);
+		const auto viewer = [=](Type type) {
+			return SharedMediaViewer(
+				session,
+				Storage::SharedMediaKey(
+					peerId,
+					topicRootId,
+					monoforumPeerId,
+					type,
+					simpleKey),
+				limitBefore,
+				limitAfter);
+		};
+		if (key.type != Type::Media) {
+			return viewer(key.type);
+		}
+		return rpl::combine(
+			viewer(Type::PhotoVideo),
+			viewer(Type::GIF)
+		) | rpl::map(MergeMediaSlices) | rpl::type_erased;
 	};
 	return SparseIdsMergedSlice::CreateViewer(
 		key.mergedKey,

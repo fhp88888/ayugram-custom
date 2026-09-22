@@ -28,6 +28,7 @@ enum class SharedMediaType : signed char {
 	RoundFile,
 	Pinned,
 	Poll,
+	Media,
 
 	kCount,
 };

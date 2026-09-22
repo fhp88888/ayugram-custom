@@ -55,6 +55,8 @@ MTPMessagesFilter PrepareSearchFilter(Storage::SharedMediaType type) {
 		return MTP_inputMessagesFilterPinned();
 	case Type::Poll:
 		return MTP_inputMessagesFilterPoll();
+	case Type::Media:
+		break;
 	}
 	return MTP_inputMessagesFilterEmpty();
 }

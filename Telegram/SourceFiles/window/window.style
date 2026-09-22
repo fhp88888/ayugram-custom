@@ -347,6 +347,8 @@ ivWidthDefault: 600px;
 ivHeightDefault: 800px;
 
 maxWidthSharedMediaWindow: 419px;
+minWidthMediaWindow: 640px;
+maxWidthMediaWindow: 900px;
 
 chatSwitchMargins: margins(16px, 16px, 16px, 16px);
 chatSwitchPadding: margins(12px, 12px, 12px, 12px);
