@@ -78,7 +78,8 @@ private:
 		void remove(not_null<Task*> task);
 		void resetGeneration();
 		[[nodiscard]] bool empty() const;
-		[[nodiscard]] Task *nextTask(bool onlyHighestPriority) const;
+		[[nodiscard]] Task *takeNextTask(bool onlyHighestPriority);
+		[[nodiscard]] Task *takeNextLowerPriorityTask();
 		void removeSession(int index);
 
 	private:
@@ -86,6 +87,8 @@ private:
 			not_null<Task*> task;
 			int priority = 0;
 		};
+		[[nodiscard]] Task *takeTask(int index);
+
 		std::vector<Enqueued> _tasks;
 
 	};
@@ -109,6 +112,7 @@ private:
 		int sessionRemoveTimes = 0;
 		int timeouts = 0; // Since all sessions had successes >= required.
 		int totalRequested = 0;
+		int highPriorityPartsSinceFair = 0;
 	};
 
 	void checkSendNext();

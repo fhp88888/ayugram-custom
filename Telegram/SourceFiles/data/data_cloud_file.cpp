@@ -27,6 +27,7 @@ void CloudFile::clear() {
 	base::take(loader);
 	byteSize = 0;
 	progressivePartSize = 0;
+	loadedSize = 0;
 	flags = {};
 }
 
@@ -48,6 +49,7 @@ void CloudImage::set(
 		_file.loader = nullptr;
 		_file.location = ImageLocation();
 		_file.byteSize = 0;
+		_file.loadedSize = 0;
 		_file.flags = CloudFile::Flag();
 		_view = std::weak_ptr<QImage>();
 	} else if (was != now
@@ -217,6 +219,8 @@ void UpdateCloudFile(
 	}
 	file.location = data.location;
 	file.byteSize = data.bytesCount;
+	file.loadedSize = 0;
+	file.flags &= ~CloudFile::Flag::Loaded;
 	if (!data.preloaded.isNull()) {
 		file.loader = nullptr;
 		if (usePreloaded) {
@@ -277,6 +281,9 @@ void LoadCloudFile(
 			file.flags |= CloudFile::Flag::Cancelled;
 		} else {
 			file.flags |= CloudFile::Flag::Loaded;
+			file.loadedSize = std::max(
+				file.loadedSize,
+				file.loader->loadSize());
 			done(file);
 		}
 		// NB! file.loader may be in ~FileLoader() already.

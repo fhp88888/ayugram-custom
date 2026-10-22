@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #pragma once
 
 #include "history/view/history_view_object.h"
+#include "media/media_preload.h"
 #include "ui/chat/message_bubble.h"
 #include "ui/rect_part.h"
 
@@ -87,10 +88,7 @@ struct PaidInformation {
 	}
 };
 
-enum class MediaPreloadMode {
-	Full,
-	DownloadOnly,
-};
+using MediaPreloadMode = ::Media::PreloadMode;
 
 class Media : public Object, public base::has_weak_ptr {
 public:

@@ -38,8 +38,6 @@ namespace Info::Media {
 namespace {
 
 constexpr auto kPreloadedScreensCount = 4;
-constexpr auto kPreloadedScreensCountFull
-	= kPreloadedScreensCount + 1 + kPreloadedScreensCount;
 
 } // namespace
 
@@ -234,7 +232,15 @@ void Provider::checkPreload(
 		bool preloadBottom) {
 	const auto visibleWidth = viewport.width();
 	const auto visibleHeight = viewport.height();
-	const auto preloadedHeight = kPreloadedScreensCountFull * visibleHeight;
+	const auto preloadThreshold = (_type == Type::Media)
+		? std::max(
+			::Media::kPreloadScreensAbove,
+			::Media::kPreloadScreensBelow)
+		: kPreloadIfLessThanScreens;
+	const auto preloadedScreens = std::max(
+		kPreloadedScreensCount,
+		preloadThreshold + kPreloadIfLessThanScreens);
+	const auto preloadedHeight = (2 * preloadedScreens + 1) * visibleHeight;
 	const auto minItemHeight = MinItemHeight(_type, visibleWidth);
 	const auto preloadedCount = preloadedHeight / minItemHeight;
 	const auto preloadIdsLimitMin = (preloadedCount / 2) + 1;
@@ -245,8 +251,7 @@ void Provider::checkPreload(
 	const auto before = _slice.skippedBefore();
 	const auto bottomLoaded = before && (*before == 0);
 
-	const auto minScreenDelta = kPreloadedScreensCount
-		- kPreloadIfLessThanScreens;
+	const auto minScreenDelta = preloadedScreens - preloadThreshold;
 	const auto minUniversalIdDelta = (minScreenDelta * visibleHeight)
 		/ minItemHeight;
 	const auto preloadAroundItem = [&](not_null<BaseLayout*> layout) {

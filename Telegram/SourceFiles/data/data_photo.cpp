@@ -360,8 +360,17 @@ void PhotoData::load(
 		if (const auto active = activeMediaView()) {
 			return !active->image(size);
 		}
-		return true;
+		const auto &file = _images[valid];
+		const auto frontPartSize = _images[existing].progressivePartSize;
+		const auto requestedSize = frontPartSize
+			? std::min(frontPartSize, file.byteSize)
+			: file.byteSize;
+		return !(file.flags & Data::CloudFile::Flag::Loaded)
+			|| file.loadedSize < requestedSize;
 	};
+	if (!_images[valid].loader && !finalCheck()) {
+		return;
+	}
 	const auto done = [=](QImage result, QByteArray bytes) {
 		Expects(_images[valid].loader != nullptr);
 

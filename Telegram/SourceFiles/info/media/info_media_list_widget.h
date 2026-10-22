@@ -306,6 +306,8 @@ private:
 	void switchToWordSelection();
 	void validateTrippleClickStartTime();
 	void checkMoveToOtherViewer();
+	void refreshAutoplayVideos();
+	void preloadNearbyMedia();
 	void clearHeavyItems();
 
 	void setActionBoxWeak(base::weak_qptr<Ui::BoxContent> box);
@@ -330,6 +332,8 @@ private:
 
 	base::flat_set<not_null<const BaseLayout*>> _heavyLayouts;
 	bool _heavyLayoutsInvalidated = false;
+	bool _autoplayVideosValid = false;
+	base::flat_set<not_null<const BaseLayout*>> _autoplayVideos;
 	std::vector<Section> _sections;
 
 	int _visibleTop = 0;

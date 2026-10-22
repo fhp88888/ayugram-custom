@@ -35,6 +35,7 @@ constexpr auto kBadRequestDurationThreshold = 4 * crl::time(1000);  // 4s, 请�
 constexpr auto kSlowSessionEvictTimeout = 30 * crl::time(1000);  // 30s, 慢速 session 淘汰检查间隔
 constexpr auto kSlowSessionMinRequests = 3;  // 参与慢速判定的最少请求数, 避免小样本误判
 constexpr auto kSlowSessionMinDuration = crl::time(1000);  // 1s, 参与慢速判定的最短存活时间, 新 session 不参与淘汰
+constexpr auto kHighPriorityPartsBeforeFair = 3;
 
 // Each (session remove by timeouts) we wait for time:
 // kRetryAddSessionTimeout * max(removesCount, kMaxTrackedSessionRemoves)
@@ -46,10 +47,13 @@ constexpr auto kSlowSessionMinDuration = crl::time(1000);  // 1s, 参与慢速�
 void DownloadManagerMtproto::Queue::enqueue(
 		not_null<Task*> task,
 		int priority) {
+	const auto now = ranges::find(_tasks, task, &Enqueued::task);
+	if (now != end(_tasks) && now->priority == priority) {
+		return;
+	}
 	const auto position = ranges::find_if(_tasks, [&](const Enqueued &task) {
 		return task.priority <= priority;
 	}) - begin(_tasks);
-	const auto now = ranges::find(_tasks, task, &Enqueued::task);
 	const auto i = [&] {
 		if (now != end(_tasks)) {
 			(now->priority = priority);
@@ -85,7 +89,7 @@ bool DownloadManagerMtproto::Queue::empty() const {
 	return _tasks.empty();
 }
 
-auto DownloadManagerMtproto::Queue::nextTask(bool onlyHighestPriority) const
+auto DownloadManagerMtproto::Queue::takeNextTask(bool onlyHighestPriority)
 -> Task* {
 	if (_tasks.empty()) {
 		return nullptr;
@@ -103,7 +107,41 @@ auto DownloadManagerMtproto::Queue::nextTask(bool onlyHighestPriority) const
 	const auto first = ranges::find_if(
 		ranges::make_subrange(begin(_tasks), till),
 		readyToRequest);
-	return (first != till) ? first->task.get() : nullptr;
+	return (first != till) ? takeTask(first - begin(_tasks)) : nullptr;
+}
+
+auto DownloadManagerMtproto::Queue::takeNextLowerPriorityTask()
+-> Task* {
+	if (_tasks.empty()) {
+		return nullptr;
+	}
+	const auto highestPriority = _tasks.front().priority;
+	if (highestPriority <= 0) {
+		return nullptr;
+	}
+	const auto from = ranges::find_if(_tasks, [&](const Enqueued &enqueued) {
+		return enqueued.priority != highestPriority;
+	});
+	const auto readyToRequest = [&](const Enqueued &enqueued) {
+		return enqueued.task->readyToRequest();
+	};
+	const auto first = ranges::find_if(
+		ranges::make_subrange(from, end(_tasks)),
+		readyToRequest);
+	return (first != end(_tasks)) ? takeTask(first - begin(_tasks)) : nullptr;
+}
+
+auto DownloadManagerMtproto::Queue::takeTask(int index) -> Task* {
+	const auto first = begin(_tasks) + index;
+	const auto task = first->task.get();
+	const auto priority = first->priority;
+	const auto till = ranges::find_if(
+		ranges::make_subrange(first + 1, end(_tasks)),
+		[&](const Enqueued &enqueued) {
+			return enqueued.priority != priority;
+		});
+	std::rotate(first, first + 1, till);
+	return task;
 }
 
 void DownloadManagerMtproto::Queue::removeSession(int index) {
@@ -199,7 +237,21 @@ bool DownloadManagerMtproto::trySendNextPart(MTP::DcId dcId, Queue &queue) {
 		return false;
 	}
 	const auto onlyHighestPriority = (balanceData.totalRequested > 0);
-	if (const auto task = queue.nextTask(onlyHighestPriority)) {
+	if (onlyHighestPriority
+		&& balanceData.highPriorityPartsSinceFair
+			>= kHighPriorityPartsBeforeFair) {
+		if (const auto task = queue.takeNextLowerPriorityTask()) {
+			balanceData.highPriorityPartsSinceFair = 0;
+			task->loadPart(bestIndex);
+			return true;
+		}
+	}
+	if (const auto task = queue.takeNextTask(onlyHighestPriority)) {
+		if (onlyHighestPriority) {
+			balanceData.highPriorityPartsSinceFair = std::min(
+				balanceData.highPriorityPartsSinceFair + 1,
+				kHighPriorityPartsBeforeFair);
+		}
 		task->loadPart(bestIndex);
 		return true;
 	}

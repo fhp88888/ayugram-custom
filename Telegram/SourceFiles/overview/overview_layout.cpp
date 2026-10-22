@@ -523,6 +523,17 @@ void Photo::setPixFrom(not_null<Image*> image) {
 	}
 }
 
+void Photo::preloadData(Media::PreloadMode mode) {
+	if (mode == Media::PreloadMode::Full) {
+		ensureDataMediaCreated();
+	} else {
+		if (_data->inlineThumbnailBytes().isEmpty()) {
+			_data->load(Data::PhotoSize::Small, parent()->fullId());
+		}
+		_data->load(Data::PhotoSize::Thumbnail, parent()->fullId());
+	}
+}
+
 void Photo::ensureDataMediaCreated() const {
 	if (_dataMedia) {
 		return;
@@ -807,6 +818,16 @@ void Video::paint(
 	const auto checkLeft = _width - checkDelta;
 	const auto checkTop = _height - checkDelta;
 	paintCheckbox(p, { checkLeft, checkTop }, selected, context);
+}
+
+void Video::preloadData(Media::PreloadMode mode) {
+	if (mode == Media::PreloadMode::Full) {
+		ensureDataMediaCreated();
+	} else if (_videoCover) {
+		_videoCover->load(Data::PhotoSize::Large, parent()->fullId());
+	} else {
+		_data->loadThumbnail(parent()->fullId());
+	}
 }
 
 void Video::ensureDataMediaCreated() const {
@@ -2567,6 +2588,14 @@ void Gif::paint(
 
 void Gif::update() {
 	delegate()->repaintItem(this);
+}
+
+void Gif::preloadData(Media::PreloadMode mode) {
+	if (mode == Media::PreloadMode::Full) {
+		ensureDataMediaCreated();
+	} else {
+		_data->loadThumbnail(parent()->fullId());
+	}
 }
 
 void Gif::ensureDataMediaCreated() const {

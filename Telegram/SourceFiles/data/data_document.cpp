@@ -834,7 +834,7 @@ void DocumentData::loadThumbnail(Data::FileOrigin origin) {
 		if (const auto active = activeMediaView()) {
 			return !active->thumbnail();
 		}
-		return true;
+		return !(_thumbnail.flags & Data::CloudFile::Flag::Loaded);
 	};
 	const auto done = [=](QImage result, QByteArray) {
 		_flags &= ~Flag::PossibleCoverThumbnail;
@@ -879,7 +879,7 @@ void DocumentData::loadVideoThumbnail(Data::FileOrigin origin) {
 		if (const auto active = activeMediaView()) {
 			return active->videoThumbnailContent().isEmpty();
 		}
-		return true;
+		return !(_videoThumbnail.flags & Data::CloudFile::Flag::Loaded);
 	};
 	const auto done = [=](QByteArray result) {
 		if (const auto active = activeMediaView()) {

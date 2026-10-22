@@ -139,11 +139,6 @@ namespace {
 
 constexpr auto kScrollDateHideTimeout = 800;
 
-// The number of pages above the visible area to unload heavy parts for.
-constexpr auto kUnloadHeavyPartsPagesAbove = 2;
-// The number of pages below the visible area to unload heavy parts for.
-constexpr auto kUnloadHeavyPartsPagesBelow = 5;
-
 constexpr auto kClearUserpicsAfter = 50;
 
 // Helper binary search for an item in a list that is not completely
@@ -967,12 +962,9 @@ void HistoryInner::enumerateItemsInHistory(History *history, int historytop, Met
 }
 
 void HistoryInner::preloadNearbyMedia(int visibleAreaHeight) {
-	const auto from = _visibleAreaTop
-		- HistoryView::kMediaPreloadPagesAbove * visibleAreaHeight;
-	const auto heavyTill = _visibleAreaBottom
-		+ kUnloadHeavyPartsPagesBelow * visibleAreaHeight;
-	const auto preloadTill = _visibleAreaBottom
-		+ HistoryView::kMediaPreloadPagesBelow * visibleAreaHeight;
+	const auto range = Media::ComputePreloadRange(
+		_visibleAreaTop,
+		_visibleAreaTop + visibleAreaHeight);
 	const auto preload = [&](History *history, int historytop) {
 		if (historytop < 0 || history->isEmpty()) {
 			return;
@@ -980,21 +972,23 @@ void HistoryInner::preloadNearbyMedia(int visibleAreaHeight) {
 		for (const auto &block : history->blocks) {
 			const auto blocktop = historytop + block->y();
 			const auto blockbottom = blocktop + block->height();
-			if (blocktop >= preloadTill) {
+			if (blocktop >= range.till) {
 				break;
-			} else if (blockbottom <= from) {
+			} else if (blockbottom <= range.from) {
 				continue;
 			}
 			for (const auto &message : block->messages) {
 				const auto itemtop = blocktop + message->y();
-				if (itemtop >= preloadTill) {
+				if (itemtop >= range.till) {
 					break;
-				} else if (itemtop + message->height() <= from) {
-					continue;
-				} else if (const auto media = message->media()) {
-					media->preloadData((itemtop < heavyTill)
-						? HistoryView::MediaPreloadMode::Full
-						: HistoryView::MediaPreloadMode::DownloadOnly);
+				}
+				const auto mode = range.modeFor(
+					itemtop,
+					itemtop + message->height());
+				if (mode) {
+					if (const auto media = message->media()) {
+						media->preloadData(*mode);
+					}
 				}
 			}
 		}
@@ -4072,16 +4066,18 @@ void HistoryInner::visibleAreaUpdated(int top, int bottom) {
 	preloadNearbyMedia(visibleAreaHeight);
 
 	// Unload lottie animations.
-	const auto from = _visibleAreaTop
-		- kUnloadHeavyPartsPagesAbove * visibleAreaHeight;
-	const auto till = _visibleAreaBottom
-		+ kUnloadHeavyPartsPagesBelow * visibleAreaHeight;
-	session().data().unloadHeavyViewParts(_elementDelegate, from, till);
+	const auto range = Media::ComputePreloadRange(
+		_visibleAreaTop,
+		_visibleAreaBottom);
+	session().data().unloadHeavyViewParts(
+		_elementDelegate,
+		range.heavyFrom,
+		range.heavyTill);
 	if (_migratedElementDelegate) {
 		session().data().unloadHeavyViewParts(
 			_migratedElementDelegate,
-			from,
-			till);
+			range.heavyFrom,
+			range.heavyTill);
 	}
 	checkActivation();
 

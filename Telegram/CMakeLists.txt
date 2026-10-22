@@ -1570,6 +1570,7 @@ PRIVATE
     media/view/media_view_playback_sponsored.h
     media/view/media_view_video_stream.cpp
     media/view/media_view_video_stream.h
+    media/media_preload.h
     media/system_media_controls_manager.h
     media/system_media_controls_manager.cpp
     menu/menu_antispam_validator.cpp

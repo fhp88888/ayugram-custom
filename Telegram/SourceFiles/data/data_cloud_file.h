@@ -43,6 +43,7 @@ struct CloudFile final {
 	std::unique_ptr<FileLoader> loader;
 	int byteSize = 0;
 	int progressivePartSize = 0;
+	int64 loadedSize = 0;
 	base::flags<Flag> flags;
 };
 

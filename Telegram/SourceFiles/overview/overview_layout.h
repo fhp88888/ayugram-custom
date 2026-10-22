@@ -11,6 +11,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "layout/layout_item_base.h"
 #include "layout/layout_document_generic_preview.h"
 #include "media/clip/media_clip_reader.h"
+#include "media/media_preload.h"
 #include "core/click_handler_types.h"
 #include "ui/effects/animations.h"
 #include "ui/effects/radial_animation.h"
@@ -76,6 +77,8 @@ public:
 	void invalidateCache();
 
 	virtual void itemDataChanged() {
+	}
+	virtual void preloadData(Media::PreloadMode mode) {
 	}
 	virtual void clearHeavyPart() {
 	}
@@ -229,6 +232,7 @@ public:
 		StateRequest request) const override;
 
 	void itemDataChanged() override;
+	void preloadData(Media::PreloadMode mode) override;
 	void clearHeavyPart() override;
 
 	void maybeClearSensitiveSpoiler() override;
@@ -278,6 +282,7 @@ public:
 		QPoint point,
 		StateRequest request) const override;
 
+	void preloadData(Media::PreloadMode mode) override;
 	void clearHeavyPart() override;
 	void setPosition(int32 position) override;
 
@@ -341,6 +346,7 @@ public:
 		StateRequest request) const override;
 
 	void itemDataChanged() override;
+	void preloadData(Media::PreloadMode mode) override;
 	void clearHeavyPart() override;
 	void clearAutoplay() override;
 	void clearSpoiler() override;

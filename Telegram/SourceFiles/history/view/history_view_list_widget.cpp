@@ -110,9 +110,9 @@ constexpr auto kPreloadedScreensCountFull
 // 媒体资源预加载窗口：从可视区域开始，向下预加载这些屏数内的媒体。
 constexpr auto kMediaPreloadScreensBelow = 20;
 // Heavy part 保留窗口上边界：可视区域上方继续保留这些屏数内的重资源。
-constexpr auto kHeavyPartsScreensAbove = 2;
+constexpr auto kHeavyPartsScreensAbove = ::Media::kHeavyScreensAbove;
 // Heavy part 保留窗口下边界：可视区域下方继续保留这些屏数内的重资源。
-constexpr auto kHeavyPartsScreensBelow = 5;
+constexpr auto kHeavyPartsScreensBelow = ::Media::kHeavyScreensBelow;
 constexpr auto kClearUserpicsAfter = 50;
 
 [[nodiscard]] std::unique_ptr<TranslateTracker> MaybeTranslateTracker(

@@ -86,7 +86,7 @@ namespace Media {
 namespace {
 
 constexpr auto kMediaCountForSearch = 10;
-constexpr auto kMaxAutoplayVideos = 3;
+constexpr auto kMaxAutoplayVideos = 16;
 
 } // namespace
 
@@ -191,6 +191,8 @@ void ListWidget::start() {
 			_overLayout = nullptr;
 		}
 		_heavyLayouts.remove(layout);
+		_autoplayVideos.remove(layout);
+		_autoplayVideosValid = false;
 	}, lifetime());
 
 	_provider->refreshed(
@@ -269,6 +271,7 @@ void ListWidget::subscribeToSession(
 	session->data().itemDataChanges(
 	) | rpl::on_next([=](not_null<HistoryItem*> item) {
 		if (const auto found = findItemByItem(item)) {
+			_autoplayVideosValid = false;
 			found->layout->itemDataChanged();
 		}
 	}, lifetime);
@@ -400,6 +403,8 @@ void ListWidget::restart() {
 	_overLayout = nullptr;
 	_sections.clear();
 	_heavyLayouts.clear();
+	_autoplayVideos.clear();
+	_autoplayVideosValid = false;
 
 	_provider->restart();
 
@@ -597,34 +602,8 @@ bool ListWidget::itemVisible(not_null<const BaseLayout*> item) {
 
 bool ListWidget::autoplayVideoAllowed(
 		not_null<const BaseLayout*> item) {
-	if (_provider->type() != Type::Media
-		|| !_controller->mediaVideoAutoplay()) {
-		return false;
-	}
-	auto visibleVideos = 0;
-	for (const auto &section : _sections) {
-		for (const auto candidate : section.items()) {
-			const auto media = candidate->getItem()->media();
-			const auto document = media ? media->document() : nullptr;
-			if (!document
-				|| !document->isVideoFile()
-				|| document->isGifv()) {
-				continue;
-			}
-			const auto found = foundItemInSection(
-				section.findItemDetails(candidate),
-				section);
-			const auto visible = found.geometry.top() < _visibleBottom
-				&& found.geometry.bottom() >= _visibleTop;
-			if (!visible) {
-				continue;
-			} else if (candidate == item) {
-				return visibleVideos < kMaxAutoplayVideos;
-			}
-			++visibleVideos;
-		}
-	}
-	return false;
+	refreshAutoplayVideos();
+	return _autoplayVideos.contains(item);
 }
 
 not_null<StickerPremiumMark*> ListWidget::hiddenMark() {
@@ -746,6 +725,7 @@ void ListWidget::refreshRows() {
 	saveScrollState();
 
 	_reorderState = {};
+	_autoplayVideosValid = false;
 	_sections.clear();
 	_sections = _provider->fillSections(this);
 
@@ -765,6 +745,7 @@ void ListWidget::refreshRows() {
 
 	resizeToWidth(width());
 	restoreScrollState();
+	preloadNearbyMedia();
 	mouseActionUpdate();
 	update();
 }
@@ -856,16 +837,16 @@ auto ListWidget::foundItemInSection(
 void ListWidget::visibleTopBottomUpdated(
 		int visibleTop,
 		int visibleBottom) {
+	if (_visibleTop != visibleTop || _visibleBottom != visibleBottom) {
+		_autoplayVideosValid = false;
+	}
 	_visibleTop = visibleTop;
 	_visibleBottom = visibleBottom;
 
 	checkMoveToOtherViewer();
 	clearHeavyItems();
-	for (const auto item : _heavyLayouts) {
-		if (!autoplayVideoAllowed(item)) {
-			const_cast<BaseLayout*>(item.get())->clearAutoplay();
-		}
-	}
+	preloadNearbyMedia();
+	refreshAutoplayVideos();
 	update();
 
 	if (_dateBadge->goodType) {
@@ -933,7 +914,12 @@ void ListWidget::checkMoveToOtherViewer() {
 	const auto topItem = findItemByPoint({ st::infoMediaSkip, _visibleTop });
 	const auto bottomItem = findItemByPoint({ st::infoMediaSkip, _visibleBottom });
 
-	const auto preloadBefore = kPreloadIfLessThanScreens * visibleHeight;
+	const auto preloadScreens = (_provider->type() == Type::Media)
+		? std::max(
+			::Media::kPreloadScreensAbove,
+			::Media::kPreloadScreensBelow)
+		: kPreloadIfLessThanScreens;
+	const auto preloadBefore = preloadScreens * visibleHeight;
 	const auto preloadTop = (_visibleTop < preloadBefore);
 	const auto preloadBottom = (height() - _visibleBottom < preloadBefore);
 
@@ -945,14 +931,92 @@ void ListWidget::checkMoveToOtherViewer() {
 		preloadBottom);
 }
 
+void ListWidget::refreshAutoplayVideos() {
+	if (_autoplayVideosValid) {
+		return;
+	}
+	auto previous = base::take(_autoplayVideos);
+	if (_provider->type() == Type::Media
+		&& _controller->mediaVideoAutoplay()
+		&& _visibleTop < _visibleBottom) {
+		for (const auto &section : _sections) {
+			if (section.top() >= _visibleBottom) {
+				break;
+			} else if (section.top() + section.height() < _visibleTop) {
+				continue;
+			}
+			for (const auto candidate : section.items()) {
+				const auto media = candidate->getItem()->media();
+				const auto document = media ? media->document() : nullptr;
+				if (!document
+					|| !document->isVideoFile()
+					|| document->isGifv()) {
+					continue;
+				}
+				const auto found = foundItemInSection(
+					section.findItemDetails(candidate),
+					section);
+				if (found.geometry.top() < _visibleBottom
+					&& found.geometry.bottom() >= _visibleTop) {
+					_autoplayVideos.emplace(candidate);
+					if (_autoplayVideos.size() == kMaxAutoplayVideos) {
+						break;
+					}
+				}
+			}
+			if (_autoplayVideos.size() == kMaxAutoplayVideos) {
+				break;
+			}
+		}
+	}
+	_autoplayVideosValid = true;
+	for (const auto item : previous) {
+		if (!_autoplayVideos.contains(item)) {
+			const_cast<BaseLayout*>(item.get())->clearAutoplay();
+		}
+	}
+}
+
+void ListWidget::preloadNearbyMedia() {
+	if (_provider->type() != Type::Media
+		|| width() <= 0
+		|| _visibleTop >= _visibleBottom) {
+		return;
+	}
+	const auto range = ::Media::ComputePreloadRange(
+		_visibleTop,
+		_visibleBottom);
+	for (const auto &section : _sections) {
+		if (section.top() >= range.till) {
+			break;
+		} else if (section.top() + section.height() <= range.from) {
+			continue;
+		}
+		for (const auto item : section.items()) {
+			const auto rect = section.findItemDetails(item).geometry
+				.translated(0, section.top());
+			if (const auto mode = range.modeFor(rect.y(), rect.y() + rect.height())) {
+				item->preloadData(*mode);
+			}
+		}
+	}
+}
+
 void ListWidget::clearHeavyItems() {
 	const auto visibleHeight = _visibleBottom - _visibleTop;
 	if (!visibleHeight) {
 		return;
 	}
 	_heavyLayoutsInvalidated = false;
-	const auto above = _visibleTop - visibleHeight;
-	const auto below = _visibleBottom + visibleHeight;
+	const auto range = ::Media::ComputePreloadRange(
+		_visibleTop,
+		_visibleBottom);
+	const auto above = (_provider->type() == Type::Media)
+		? range.heavyFrom
+		: _visibleTop - visibleHeight;
+	const auto below = (_provider->type() == Type::Media)
+		? range.heavyTill
+		: _visibleBottom + visibleHeight;
 	for (auto i = _heavyLayouts.begin(); i != _heavyLayouts.end();) {
 		const auto item = const_cast<BaseLayout*>(i->get());
 		const auto rect = findItemDetails(item).geometry;
@@ -2371,6 +2435,7 @@ void ListWidget::refreshHeight() {
 }
 
 int ListWidget::recountHeight() {
+	_autoplayVideosValid = false;
 	if (_sections.empty()) {
 		if (const auto count = _provider->fullCount()) {
 			if (*count == 0) {

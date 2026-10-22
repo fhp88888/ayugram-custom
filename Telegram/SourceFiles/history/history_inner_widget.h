@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "base/timer.h"
 #include "data/data_report.h"
+#include "media/media_preload.h"
 #include "ui/rp_widget.h"
 #include "ui/controls/swipe_handler_data.h"
 #include "ui/effects/animations.h"
@@ -29,8 +30,8 @@ struct Group;
 } // namespace Data
 
 namespace HistoryView {
-inline constexpr auto kMediaPreloadPagesAbove = 0;
-inline constexpr auto kMediaPreloadPagesBelow = 10;
+inline constexpr auto kMediaPreloadPagesAbove = ::Media::kPreloadScreensAbove;
+inline constexpr auto kMediaPreloadPagesBelow = ::Media::kPreloadScreensBelow;
 
 class ElementDelegate;
 class EmojiInteractions;
