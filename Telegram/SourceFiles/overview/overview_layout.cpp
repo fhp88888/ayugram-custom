@@ -67,6 +67,7 @@ TextParseOptions _documentNameOptions = {
 
 constexpr auto kMaxInlineArea = 1280 * 720;
 constexpr auto kStoryRatio = 1.46;
+constexpr auto kMediaPreviewSpeed = 2.;
 constexpr auto kAutoRevealSpoilerDelay = crl::time(1000);
 constexpr auto kAutoRevealSpoilerCheckInterval = crl::time(100);
 constexpr auto kAutoRevealSpoilerPaintTolerance = crl::time(250);
@@ -912,7 +913,7 @@ void Video::checkStreaming(bool paused) {
 			delegate()->repaintItem(this);
 		}, _streamed->lifetime());
 	}
-	if (!_streamed || _streamed->failed()) {
+	if (!_streamed || _streamed->failed() || _streamed->playerLocked()) {
 		return;
 	} else if (paused) {
 		if (_streamed->active() && !_streamed->paused()) {
@@ -925,9 +926,12 @@ void Video::checkStreaming(bool paused) {
 	if (!_streamed->active()) {
 		auto options = Media::Streaming::PlaybackOptions();
 		options.mode = Media::Streaming::Mode::Video;
+		options.speed = kMediaPreviewSpeed;
 		options.loop = true;
 		options.waitForMarkAsShown = true;
 		_streamed->play(options);
+	} else {
+		_streamed->setSpeed(kMediaPreviewSpeed);
 	}
 }
 
