@@ -10,6 +10,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "info/info_content_widget.h"
 #include "storage/storage_shared_media.h"
 #include "data/data_search_controller.h"
+#include "ui/effects/animations.h"
 
 namespace tr {
 template <typename ...Tags>
@@ -129,13 +130,18 @@ public:
 
 	rpl::producer<QString> title() override;
 
+protected:
+	void keyPressEvent(QKeyEvent *e) override;
+
 private:
+	void animatedScrollToY(int top);
 	void saveState(not_null<Memento*> memento);
 	void restoreState(not_null<Memento*> memento);
 
 	std::shared_ptr<ContentMemento> doCreateMemento() override;
 
 	InnerWidget *_inner = nullptr;
+	Ui::Animations::Simple _navigationScrollAnimation;
 
 };
 

@@ -59,6 +59,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/controls/send_button.h"
 #include "ui/controls/send_as_button.h"
 #include "ui/controls/silent_toggle.h"
+#include "ui/controls/vim_navigation.h"
 #include "ui/ui_utility.h"
 #include "inline_bots/inline_bot_result.h"
 #include "base/event_filter.h"
@@ -219,7 +220,6 @@ constexpr auto kMessagesPerPage = 50;
 constexpr auto kPreloadHeightsCount = std::max(
 	HistoryView::kMediaPreloadPagesAbove,
 	HistoryView::kMediaPreloadPagesBelow);
-constexpr auto kShortcutScrollSteps = 3;
 constexpr auto kScrollToVoiceAfterScrolledMs = 1000;
 constexpr auto kSkipRepaintWhileScrollMs = 100;
 constexpr auto kShowMembersDropdownTimeoutMs = 300;
@@ -8177,6 +8177,19 @@ void HistoryWidget::jumpToReply(FullReplyTo to) {
 void HistoryWidget::keyPressEvent(QKeyEvent *e) {
 	if (!_history) return;
 
+	if (Ui::HandleVimNavigation(e, _scroll.data(), [=](int top) {
+		animatedScrollToY(top);
+	}, [=](int direction) {
+		const auto entry = (direction < 0)
+			? controller()->resolveChatPrevious()
+			: controller()->resolveChatNext();
+		if (entry.key) {
+			controller()->jumpToChatListEntry(entry);
+		}
+	})) {
+		return;
+	}
+
 	const auto commonModifiers = e->modifiers() & kCommonModifiers;
 	if (e->key() == Qt::Key_Escape) {
 		if (hasFocus()) {
@@ -8244,38 +8257,6 @@ void HistoryWidget::keyPressEvent(QKeyEvent *e) {
 	} else if ((e->key() == Qt::Key_O)
 		&& (e->modifiers() == Qt::ControlModifier)) {
 		chooseAttach();
-	} else if (e->key() == Qt::Key_J && !commonModifiers) {
-		animatedScrollToY(_scroll->scrollTop()
-			+ kShortcutScrollSteps
-				* _scroll->verticalScrollBar()->singleStep());
-	} else if (e->key() == Qt::Key_K && !commonModifiers) {
-		animatedScrollToY(std::max(
-			_scroll->scrollTop()
-				- kShortcutScrollSteps
-					* _scroll->verticalScrollBar()->singleStep(),
-			0));
-	} else if (e->key() == Qt::Key_D && !commonModifiers) {
-		animatedScrollToY(_scroll->scrollTop()
-			+ _scroll->verticalScrollBar()->pageStep());
-	} else if (e->key() == Qt::Key_U && !commonModifiers) {
-		animatedScrollToY(std::max(
-			_scroll->scrollTop()
-				- _scroll->verticalScrollBar()->pageStep(),
-			0));
-	} else if (e->key() == Qt::Key_H
-		&& !commonModifiers
-		&& !e->isAutoRepeat()) {
-		const auto previous = controller()->resolveChatPrevious();
-		if (previous.key) {
-			controller()->jumpToChatListEntry(previous);
-		}
-	} else if (e->key() == Qt::Key_L
-		&& !commonModifiers
-		&& !e->isAutoRepeat()) {
-		const auto next = controller()->resolveChatNext();
-		if (next.key) {
-			controller()->jumpToChatListEntry(next);
-		}
 	} else {
 		e->ignore();
 	}

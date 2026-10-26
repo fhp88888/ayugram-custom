@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "info/media/info_media_widget.h"
 
+#include "base/event_filter.h"
 #include "history/history.h"
 #include "info/media/info_media_inner_widget.h"
 #include "info/info_controller.h"
@@ -14,6 +15,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_session.h"
 #include "ui/widgets/menu/menu_add_action_callback.h"
 #include "ui/widgets/scroll_area.h"
+#include "ui/controls/vim_navigation.h"
 #include "ui/search_field_controller.h"
 #include "ui/ui_utility.h"
 #include "data/data_peer.h"
@@ -25,6 +27,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "window/window_session_controller.h"
 #include "styles/style_info.h"
 #include "styles/style_menu_icons.h"
+
+#include <QtGui/QKeyEvent>
+#include <QtWidgets/QScrollBar>
 
 namespace Info::Media {
 
@@ -148,8 +153,51 @@ Widget::Widget(QWidget *parent, not_null<Controller*> controller)
 	_inner->setScrollHeightValue(scrollHeightValue());
 	_inner->scrollToRequests(
 	) | rpl::on_next([this](Ui::ScrollToRequest request) {
+		_navigationScrollAnimation.stop();
 		scrollTo(request);
 	}, _inner->lifetime());
+	if (controller->section().mediaType() == Type::Media) {
+		setFocusPolicy(Qt::StrongFocus);
+		const auto cancelOnInput = [=](not_null<QEvent*> event) {
+			if (event->type() == QEvent::Wheel
+				|| event->type() == QEvent::MouseButtonPress
+				|| event->type() == QEvent::TouchBegin) {
+				_navigationScrollAnimation.stop();
+			}
+			return base::EventFilterResult::Continue;
+		};
+		base::install_event_filter(this, scroll()->viewport(), cancelOnInput);
+		base::install_event_filter(
+			this,
+			scroll()->verticalScrollBar(),
+			cancelOnInput);
+	}
+}
+
+void Widget::keyPressEvent(QKeyEvent *e) {
+	if (controller()->section().mediaType() == Type::Media
+		&& Ui::HandleVimNavigation(e, scroll(), [=](int top) {
+			animatedScrollToY(top);
+		})) {
+		return;
+	}
+	ContentWidget::keyPressEvent(e);
+}
+
+void Widget::animatedScrollToY(int top) {
+	_navigationScrollAnimation.stop();
+	const auto from = scroll()->scrollTop();
+	if (from == top) {
+		return;
+	}
+	_navigationScrollAnimation.start(
+		[=] {
+			scroll()->scrollToY(qRound(_navigationScrollAnimation.value(top)));
+		},
+		from,
+		top,
+		st::slideDuration,
+		anim::sineInOut);
 }
 
 rpl::producer<SelectedItems> Widget::selectedListValue() const {
@@ -199,6 +247,7 @@ bool Widget::showInternal(not_null<ContentMemento*> memento) {
 	}
 	if (const auto mediaMemento = dynamic_cast<Memento*>(memento.get())) {
 		if (_inner->showInternal(mediaMemento)) {
+			_navigationScrollAnimation.stop();
 			return true;
 		}
 	}
