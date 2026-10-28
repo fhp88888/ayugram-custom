@@ -17,7 +17,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 namespace Ui {
 namespace {
 
-constexpr auto kScrollSteps = 3;
+constexpr auto kScrollSteps = 9;
 
 } // namespace
 
