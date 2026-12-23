@@ -84,10 +84,10 @@ jobs:
             C:\TBuild\Libraries
             C:\TBuild\ThirdParty
           key: ${{ steps.key.outputs.partial }}${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: ${{ steps.key.outputs.partial }}
+          restore-keys: |
+            ${{ steps.key.outputs.partial }}
+            ${{ env.CACHE_PREFIX }}
 
-      # prepare.py works relative to its own location, so the sources have to be
-      # next to the Libraries and ThirdParty folders.
       - name: Prepare directories.
         if: steps.done.outputs.cache-hit != 'true'
         run: |
@@ -179,7 +179,6 @@ jobs:
           nuget sources Disable -Name "Microsoft Visual Studio Offline Packages"
           nuget sources Add -Source https://api.nuget.org/v3/index.json & exit 0
 
-      # These are the public API credentials from docs/building-win-x64.md.
       - name: Configure.
         env:
           CC: cl
@@ -194,7 +193,6 @@ jobs:
           -D CMAKE_CONFIGURATION_TYPES=Release ^
           -D CMAKE_MSVC_DEBUG_INFORMATION_FORMAT= || exit /b 1
 
-      # Keep going after an error, so one run reports every file that fails.
       - name: Build.
         run: |
           call "%VCVARS%" x64 %SDK% || exit /b 1
