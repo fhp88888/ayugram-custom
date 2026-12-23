@@ -78,6 +78,8 @@ private:
 		void remove(not_null<Task*> task);
 		void resetGeneration();
 		[[nodiscard]] bool empty() const;
+		[[nodiscard]] int readyTasksCount() const;
+		[[nodiscard]] crl::time oldestRequestTime() const;
 		[[nodiscard]] Task *takeNextTask(bool onlyHighestPriority);
 		[[nodiscard]] Task *takeNextLowerPriorityTask();
 		void removeSession(int index);
@@ -113,11 +115,14 @@ private:
 		int timeouts = 0; // Since all sessions had successes >= required.
 		int totalRequested = 0;
 		int highPriorityPartsSinceFair = 0;
+		crl::time lastBlockedLog = 0;
 	};
 
+	void scheduleSendNext();
 	void checkSendNext();
 	void checkSendNext(MTP::DcId dcId, Queue &queue);
 	bool trySendNextPart(MTP::DcId dcId, Queue &queue);
+	void logBlocked(MTP::DcId dcId, const Queue &queue, bool capacityAvailable);
 
 	void killSessionsSchedule(MTP::DcId dcId);
 	void killSessionsCancel(MTP::DcId dcId);
@@ -144,6 +149,7 @@ private:
 	base::Timer _evictSlowSessionsTimer;
 
 	base::flat_map<MTP::DcId, Queue> _queues;
+	bool _sendNextScheduled = false;
 	rpl::lifetime _lifetime;
 
 };
@@ -172,6 +178,7 @@ public:
 	[[nodiscard]] Data::FileOrigin fileOrigin() const;
 	[[nodiscard]] uint64 objectId() const;
 	[[nodiscard]] const Location &location() const;
+	[[nodiscard]] crl::time oldestRequestTime() const;
 
 	[[nodiscard]] virtual bool readyToRequest() const = 0;
 	void loadPart(int sessionIndex);

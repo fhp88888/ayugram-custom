@@ -14,6 +14,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_session.h"
 #include "data/data_document.h"
 #include "apiwrap.h"
+#include "logs.h"
 #include "base/openssl_help.h"
 
 namespace Storage {
@@ -36,6 +37,7 @@ constexpr auto kSlowSessionEvictTimeout = 30 * crl::time(1000);  // 30s, 慢速 
 constexpr auto kSlowSessionMinRequests = 3;  // 参与慢速判定的最少请求数, 避免小样本误判
 constexpr auto kSlowSessionMinDuration = crl::time(1000);  // 1s, 参与慢速判定的最短存活时间, 新 session 不参与淘汰
 constexpr auto kHighPriorityPartsBeforeFair = 3;
+constexpr auto kBlockedLogInterval = crl::time(1000);
 
 // Each (session remove by timeouts) we wait for time:
 // kRetryAddSessionTimeout * max(removesCount, kMaxTrackedSessionRemoves)
@@ -87,6 +89,23 @@ void DownloadManagerMtproto::Queue::resetGeneration() {
 
 bool DownloadManagerMtproto::Queue::empty() const {
 	return _tasks.empty();
+}
+
+int DownloadManagerMtproto::Queue::readyTasksCount() const {
+	return ranges::count_if(_tasks, [](const Enqueued &task) {
+		return task.task->readyToRequest();
+	});
+}
+
+crl::time DownloadManagerMtproto::Queue::oldestRequestTime() const {
+	auto result = crl::time(0);
+	for (const auto &task : _tasks) {
+		const auto sent = task.task->oldestRequestTime();
+		if (sent && (!result || sent < result)) {
+			result = sent;
+		}
+	}
+	return result;
 }
 
 auto DownloadManagerMtproto::Queue::takeNextTask(bool onlyHighestPriority)
@@ -169,7 +188,7 @@ DownloadManagerMtproto::DownloadManagerMtproto(not_null<ApiWrap*> api)
 	}) | rpl::on_next([=](MTP::ShiftedDcId shiftedDcId) {
 		sessionTimedOut(
 			MTP::BareDcId(shiftedDcId),
-			MTP::GetDcIdShift(shiftedDcId));
+			MTP::GetDcIdShift(shiftedDcId) - MTP::kBaseDownloadDcShift);
 	}, _lifetime);
 }
 
@@ -199,6 +218,17 @@ void DownloadManagerMtproto::resetGeneration() {
 	for (auto &[dcId, queue] : _queues) {
 		queue.resetGeneration();
 	}
+}
+
+void DownloadManagerMtproto::scheduleSendNext() {
+	if (_sendNextScheduled) {
+		return;
+	}
+	_sendNextScheduled = true;
+	crl::on_main(this, [=] {
+		_sendNextScheduled = false;
+		checkSendNext();
+	});
 }
 
 void DownloadManagerMtproto::checkSendNext() {
@@ -234,6 +264,7 @@ bool DownloadManagerMtproto::trySendNextPart(MTP::DcId dcId, Queue &queue) {
 			: -1;
 	}();
 	if (bestIndex < 0) {
+		logBlocked(dcId, queue, false);
 		return false;
 	}
 	const auto onlyHighestPriority = (balanceData.totalRequested > 0);
@@ -255,7 +286,47 @@ bool DownloadManagerMtproto::trySendNextPart(MTP::DcId dcId, Queue &queue) {
 		task->loadPart(bestIndex);
 		return true;
 	}
+	if (onlyHighestPriority) {
+		if (const auto task = queue.takeNextLowerPriorityTask()) {
+			balanceData.highPriorityPartsSinceFair = 0;
+			task->loadPart(bestIndex);
+			return true;
+		}
+	}
+	logBlocked(dcId, queue, true);
 	return false;
+}
+
+void DownloadManagerMtproto::logBlocked(
+		MTP::DcId dcId,
+		const Queue &queue,
+		bool capacityAvailable) {
+	if (!Logs::DebugEnabled() || queue.empty()) {
+		return;
+	}
+	auto &data = _balanceData[dcId];
+	const auto now = crl::now();
+	if (data.lastBlockedLog && now - data.lastBlockedLog < kBlockedLogInterval) {
+		return;
+	}
+	data.lastBlockedLog = now;
+	const auto oldest = queue.oldestRequestTime();
+	DEBUG_LOG(("Download (%1) blocked: %2, ready tasks: %3, "
+		"outstanding parts: %4, oldest request age: %5ms"
+		).arg(dcId
+		).arg(capacityAvailable ? "no ready task" : "capacity full"
+		).arg(queue.readyTasksCount()
+		).arg(data.totalRequested / kDownloadPartSize
+		).arg(oldest ? now - oldest : 0));
+	for (auto index = 0; index != int(data.sessions.size()); ++index) {
+		const auto &session = data.sessions[index];
+		DEBUG_LOG(("Download (%1,%2) window: %3/%4, draining: %5"
+			).arg(dcId
+			).arg(index
+			).arg(session.requested
+			).arg(session.maxWaitedAmount
+			).arg(session.draining));
+	}
 }
 
 int DownloadManagerMtproto::changeRequestedAmount(
@@ -279,8 +350,11 @@ int DownloadManagerMtproto::changeRequestedAmount(
 		if (!_evictSlowSessionsTimer.isActive()) {
 			_evictSlowSessionsTimer.callOnce(kSlowSessionEvictTimeout);
 		}
-	} else if (findNonEmptySession(i->second) == end(i->second.sessions)) {
-		killSessionsSchedule(dcId);
+	} else if (delta < 0) {
+		if (findNonEmptySession(i->second) == end(i->second.sessions)) {
+			killSessionsSchedule(dcId);
+		}
+		scheduleSendNext();
 	}
 	return result;
 }
@@ -623,6 +697,16 @@ uint64 DownloadMtprotoTask::objectId() const {
 
 const DownloadMtprotoTask::Location &DownloadMtprotoTask::location() const {
 	return _location;
+}
+
+crl::time DownloadMtprotoTask::oldestRequestTime() const {
+	auto result = crl::time(0);
+	for (const auto &[id, request] : _sentRequests) {
+		if (!result || request.sent < result) {
+			result = request.sent;
+		}
+	}
+	return result;
 }
 
 void DownloadMtprotoTask::refreshFileReferenceFrom(
