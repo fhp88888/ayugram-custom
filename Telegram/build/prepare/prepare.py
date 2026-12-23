@@ -1048,6 +1048,7 @@ depends:patches/libvpx/*.patch
     git checkout v1.14.1
 win:
     for /r %%i in (..\\patches\\libvpx\\*) do git apply %%i
+    git -C ../patches show a17d54b631:libvpx/0006-fix-build-with-nasm.patch | git apply
 
     SET PATH=%THIRDPARTY_DIR%\\msys64\\usr\\bin;%PATH%
     SET CHERE_INVOKING=enabled_from_arguments
