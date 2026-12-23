@@ -1,0 +1,209 @@
+name: Windows
+
+# Builds "AyuGram Custom.exe" (x64, Release) and uploads it as an artifact.
+#
+# The third-party libraries take hours, so they are built in a separate job and
+# cached. If that job fails or hits its time limit, finished libraries are still
+# saved, and re-running the workflow continues from there.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [dev]
+    paths-ignore:
+      - 'docs/**'
+      - '**.md'
+      - 'changelog.txt'
+      - 'lib/xdg/**'
+      - 'snap/**'
+      - 'Telegram/build/docker/**'
+      - 'Telegram/SourceFiles/platform/linux/**'
+      - 'Telegram/SourceFiles/platform/mac/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  TBUILD: C:\TBuild
+  CACHE_PREFIX: win-x64-release-libs-v1-
+  VCVARS: C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvarsall.bat
+  SDK: 10.0.26100.0
+
+defaults:
+  run:
+    shell: cmd
+
+jobs:
+  libraries:
+    name: Libraries
+    runs-on: windows-2022
+    timeout-minutes: 355
+    outputs:
+      cache-key: ${{ steps.key.outputs.done }}
+
+    steps:
+      - name: Clone.
+        uses: actions/checkout@v7
+
+      - name: Compute cache key.
+        id: key
+        shell: bash
+        run: |
+          HASH=$(cat Telegram/build/prepare/prepare.py Telegram/build/qt_version.py | sha256sum | cut -c1-20)
+          echo "done=${CACHE_PREFIX}${HASH}-done" >> "$GITHUB_OUTPUT"
+          echo "partial=${CACHE_PREFIX}${HASH}-partial-" >> "$GITHUB_OUTPUT"
+
+      - name: Look for finished libraries.
+        id: done
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            C:\TBuild\Libraries
+            C:\TBuild\ThirdParty
+          key: ${{ steps.key.outputs.done }}
+          lookup-only: true
+
+      - name: Free up disk space.
+        if: steps.done.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          $before = (Get-PSDrive C).Free / 1GB
+          Remove-Item "C:\Android", "C:\Miniconda", "C:\msys64", "C:\ghcup", "C:\vcpkg", "C:\Program Files\LLVM", "C:\Program Files\PostgreSQL", "C:\Program Files\MongoDB" -Recurse -Force -ErrorAction SilentlyContinue
+          Write-Host ('{0:N1} GB -> {1:N1} GB free' -f $before, ((Get-PSDrive C).Free / 1GB))
+          exit 0
+
+      - name: Restore partly built libraries.
+        if: steps.done.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            C:\TBuild\Libraries
+            C:\TBuild\ThirdParty
+          key: ${{ steps.key.outputs.partial }}${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ${{ steps.key.outputs.partial }}
+
+      # prepare.py works relative to its own location, so the sources have to be
+      # next to the Libraries and ThirdParty folders.
+      - name: Prepare directories.
+        if: steps.done.outputs.cache-hit != 'true'
+        run: |
+          if not exist %TBUILD%\Libraries mkdir %TBUILD%\Libraries
+          if not exist %TBUILD%\ThirdParty mkdir %TBUILD%\ThirdParty
+          git config --global user.email "you@example.com"
+          git config --global user.name "Sample"
+          git config --global core.longpaths true
+          robocopy "%GITHUB_WORKSPACE%" %TBUILD%\tdesktop /E /NFL /NDL /NJH /NP
+          if %errorlevel% geq 8 exit /b 1
+          exit /b 0
+
+      - name: Build libraries.
+        id: build
+        if: steps.done.outputs.cache-hit != 'true'
+        timeout-minutes: 310
+        env:
+          GYP_MSVS_OVERRIDE_PATH: C:\Program Files\Microsoft Visual Studio\2022\Enterprise\
+          GYP_MSVS_VERSION: 2022
+        run: |
+          call "%VCVARS%" x64 %SDK% || exit /b 1
+          cd /d %TBUILD% || exit /b 1
+          call tdesktop\Telegram\build\prepare\win.bat silent || exit /b 1
+
+      - name: Remove intermediate files.
+        if: always() && steps.build.outcome != 'skipped'
+        run: |
+          del /S /Q %TBUILD%\Libraries\*.pdb >nul 2>&1
+          del /S /Q %TBUILD%\Libraries\*.pch >nul 2>&1
+          del /S /Q %TBUILD%\Libraries\*.obj >nul 2>&1
+          exit /b 0
+
+      - name: Save finished libraries.
+        if: steps.build.outcome == 'success'
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            C:\TBuild\Libraries
+            C:\TBuild\ThirdParty
+          key: ${{ steps.key.outputs.done }}
+
+      - name: Save partly built libraries.
+        if: always() && (steps.build.outcome == 'failure' || steps.build.outcome == 'cancelled')
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            C:\TBuild\Libraries
+            C:\TBuild\ThirdParty
+          key: ${{ steps.key.outputs.partial }}${{ github.run_id }}-${{ github.run_attempt }}
+
+  app:
+    name: AyuGram x64 Release
+    needs: libraries
+    runs-on: windows-2022
+    timeout-minutes: 355
+
+    steps:
+      - name: Free up disk space.
+        shell: pwsh
+        run: |
+          Remove-Item "C:\Android", "C:\Miniconda", "C:\msys64", "C:\ghcup", "C:\vcpkg", "C:\Program Files\LLVM", "C:\Program Files\PostgreSQL", "C:\Program Files\MongoDB" -Recurse -Force -ErrorAction SilentlyContinue
+          Write-Host ('{0:N1} GB free' -f ((Get-PSDrive C).Free / 1GB))
+          exit 0
+
+      - name: Prepare directories.
+        run: |
+          git config --global core.longpaths true
+          mkdir %TBUILD%
+          mklink /d "%GITHUB_WORKSPACE%\TBuild" %TBUILD%
+
+      - name: Clone.
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+          path: TBuild\tdesktop
+
+      - name: Restore libraries.
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            C:\TBuild\Libraries
+            C:\TBuild\ThirdParty
+          key: ${{ needs.libraries.outputs.cache-key }}
+          fail-on-cache-miss: true
+
+      - name: NuGet sources.
+        run: |
+          nuget sources Disable -Name "Microsoft Visual Studio Offline Packages"
+          nuget sources Add -Source https://api.nuget.org/v3/index.json & exit 0
+
+      # These are the public API credentials from docs/building-win-x64.md.
+      - name: Configure.
+        env:
+          CC: cl
+          CXX: cl
+        run: |
+          call "%VCVARS%" x64 %SDK% || exit /b 1
+          cd /d %TBUILD%\tdesktop\Telegram || exit /b 1
+          call configure.bat ^
+          -G "Ninja Multi-Config" ^
+          -D TDESKTOP_API_ID=2040 ^
+          -D TDESKTOP_API_HASH=b18441a1ff607e10a989891a5462e627 ^
+          -D CMAKE_CONFIGURATION_TYPES=Release ^
+          -D CMAKE_MSVC_DEBUG_INFORMATION_FORMAT= || exit /b 1
+
+      # Keep going after an error, so one run reports every file that fails.
+      - name: Build.
+        run: |
+          call "%VCVARS%" x64 %SDK% || exit /b 1
+          cd /d %TBUILD%\tdesktop || exit /b 1
+          cmake --build out --config Release --parallel --target Telegram -- -k 0 || exit /b 1
+
+      - name: Upload.
+        uses: actions/upload-artifact@v7
+        with:
+          name: AyuGram-Custom-win-x64
+          path: C:\TBuild\tdesktop\out\Release\AyuGram Custom.exe
+          if-no-files-found: error
+          retention-days: 30
