@@ -118,6 +118,7 @@ jobs:
           del /S /Q %TBUILD%\Libraries\*.pdb >nul 2>&1
           del /S /Q %TBUILD%\Libraries\*.pch >nul 2>&1
           del /S /Q %TBUILD%\Libraries\*.obj >nul 2>&1
+          fsutil volume diskfree C:
           exit /b 0
 
       - name: Save finished libraries.
