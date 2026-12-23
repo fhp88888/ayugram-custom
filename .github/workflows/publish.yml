@@ -1,0 +1,80 @@
+name: Publish Windows pre-release
+
+# Publishes the .exe from every successful Windows build of the dev branch.
+#
+# To publish an older build again, run this by hand with the number from the
+# end of that build's page address. The build must still have its artifact.
+
+on:
+  workflow_run:
+    workflows: [Windows]
+    types: [completed]
+    branches: [dev]
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Id of the finished Windows build to publish
+        required: true
+        type: string
+
+permissions:
+  actions: read
+  contents: write
+
+concurrency:
+  group: publish-${{ github.event.workflow_run.id || inputs.run_id }}
+
+jobs:
+  publish:
+    name: Publish pre-release
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Publish.
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id || inputs.run_id }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GH_REPO/actions/runs/$RUN_ID" > run.json
+          if ! jq -e '.path == ".github/workflows/win.yml" and .head_branch == "dev" and .conclusion == "success"' run.json; then
+            echo "::error::Run $RUN_ID is not a successful Windows build of dev."
+            exit 1
+          fi
+          SHA=$(jq -r .head_sha run.json)
+          BUILD=$(jq -r .run_number run.json)
+          RUN_URL=$(jq -r .html_url run.json)
+          SUBJECT=$(jq -r '.head_commit.message | split("\n")[0]' run.json)
+          VERSION=$(gh api "repos/$GH_REPO/contents/Telegram/build/version?ref=$SHA" -H 'Accept: application/vnd.github.raw' | tr -d '\r' | awk '$1 == "AppVersionStr" { print $2 }')
+          test -n "$VERSION"
+          TAG="v$VERSION-build.$BUILD"
+          FILE="AyuGram-Custom-$VERSION-build.$BUILD-win-x64.exe"
+
+          gh run download "$RUN_ID" --name AyuGram-Custom-win-x64 --dir artifact
+          mv "artifact/AyuGram Custom.exe" "$FILE"
+          file "$FILE" | tee type.txt
+          grep -q 'PE32+.*x86-64' type.txt
+          HASH=$(sha256sum "$FILE" | cut -d' ' -f1)
+
+          {
+            echo "Automatic Windows x64 build of $SHA."
+            echo
+            echo "**Latest change:** $SUBJECT"
+            echo
+            echo "This build is unsigned and has not been tested by hand. Windows may show a warning when you open it."
+            echo
+            echo "SHA-256: \`$HASH\`"
+            echo
+            echo "[Build log]($RUN_URL)"
+          } > notes.md
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$FILE" --clobber
+            gh release edit "$TAG" --notes-file notes.md
+          else
+            gh release create "$TAG" "$FILE" --target "$SHA" --prerelease --title "AyuGram Custom $VERSION for Windows (build $BUILD)" --notes-file notes.md
+          fi
