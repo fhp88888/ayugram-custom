@@ -63,6 +63,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/weak_ptr.h"
 #include "base/call_delayed.h"
 #include "media/player/media_player_instance.h"
+#include "storage/download_priority.h"
 #include "boxes/delete_messages_box.h"
 #include "boxes/peer_list_controllers.h"
 #include "boxes/sticker_set_box.h" // StickerPremiumMark
@@ -192,12 +193,25 @@ void ListWidget::start() {
 		}
 		_heavyLayouts.remove(layout);
 		_autoplayVideos.remove(layout);
+		if (_preloadedLayouts.remove(layout)) {
+			layout->cancelQueuedPreload();
+		}
 		_autoplayVideosValid = false;
 	}, lifetime());
 
 	_provider->refreshed(
 	) | rpl::on_next([=] {
 		refreshRows();
+	}, lifetime());
+
+	const auto window = _controller->parentController();
+	rpl::merge(
+		window->gifPauseLevelChanged(),
+		window->widget()->isActiveChanges() | rpl::to_empty
+	) | rpl::on_next([=] {
+		if (!window->isGifPausedAtLeastFor(Window::GifPauseReason::Layer)) {
+			update();
+		}
 	}, lifetime());
 
 	if (_controller->isDownloads()) {
@@ -405,6 +419,7 @@ void ListWidget::restart() {
 	_heavyLayouts.clear();
 	_autoplayVideos.clear();
 	_autoplayVideosValid = false;
+	cancelQueuedPreloads();
 
 	_provider->restart();
 
@@ -983,22 +998,65 @@ void ListWidget::preloadNearbyMedia() {
 		|| _visibleTop >= _visibleBottom) {
 		return;
 	}
+	struct Preload {
+		not_null<BaseLayout*> item;
+		::Media::PreloadMode mode = ::Media::PreloadMode::Full;
+		int priority = 0;
+	};
 	const auto range = ::Media::ComputePreloadRange(
 		_visibleTop,
 		_visibleBottom);
+	auto preloads = std::vector<Preload>();
+	auto current = base::flat_set<not_null<const BaseLayout*>>();
 	for (const auto &section : _sections) {
 		if (section.top() >= range.till) {
 			break;
-		} else if (section.top() + section.height() <= range.from) {
+		} else if (section.top() + section.height() <= range.heavyFrom) {
 			continue;
 		}
 		for (const auto item : section.items()) {
 			const auto rect = section.findItemDetails(item).geometry
 				.translated(0, section.top());
-			if (const auto mode = range.modeFor(rect.y(), rect.y() + rect.height())) {
-				item->preloadData(*mode);
+			const auto top = rect.y();
+			const auto bottom = top + rect.height();
+			if (const auto mode = range.modeFor(top, bottom)) {
+				current.emplace(item);
+				preloads.push_back({
+					.item = item,
+					.mode = *mode,
+					.priority = range.priorityFor(top, bottom),
+				});
+			} else if (bottom > range.heavyFrom
+				&& top < range.till
+				&& _preloadedLayouts.contains(item)) {
+				current.emplace(item);
+				item->setLoadPriority(range.priorityFor(top, bottom));
 			}
 		}
+	}
+	for (const auto item : base::take(_preloadedLayouts)) {
+		if (!current.contains(item)) {
+			const auto layout = const_cast<BaseLayout*>(item.get());
+			layout->setLoadPriority(Storage::DownloadPriority::kPreloadFar);
+			layout->cancelQueuedPreload();
+		}
+	}
+	_preloadedLayouts = std::move(current);
+	ranges::stable_sort(
+		preloads,
+		ranges::greater(),
+		&Preload::priority);
+	for (const auto &preload : preloads) {
+		preload.item->preloadData(preload.mode);
+		preload.item->setLoadPriority(preload.priority);
+	}
+}
+
+void ListWidget::cancelQueuedPreloads() {
+	for (const auto item : base::take(_preloadedLayouts)) {
+		const auto layout = const_cast<BaseLayout*>(item.get());
+		layout->setLoadPriority(Storage::DownloadPriority::kPreloadFar);
+		layout->cancelQueuedPreload();
 	}
 }
 
@@ -2843,6 +2901,7 @@ void ListWidget::finishShiftAnimations() {
 }
 
 ListWidget::~ListWidget() {
+	cancelQueuedPreloads();
 	if (_contextMenu) {
 		// We don't want it to be called after ListWidget is destroyed.
 		_contextMenu->setDestroyedCallback(nullptr);

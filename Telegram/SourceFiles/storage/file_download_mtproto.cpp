@@ -127,6 +127,24 @@ uint64 mtpFileLoader::objId() const {
 	return DownloadMtprotoTask::objectId();
 }
 
+void mtpFileLoader::setPriority(int priority) {
+	if (_priority == priority) {
+		return;
+	}
+	_priority = priority;
+	if (_queued && !_finished) {
+		addToQueue(_priority);
+	}
+}
+
+int mtpFileLoader::priority() const {
+	return _priority;
+}
+
+bool mtpFileLoader::cloudRequestSent() const {
+	return _finished || (_nextRequestOffset > 0);
+}
+
 bool mtpFileLoader::readyToRequest() const {
 	return !_finished
 		&& !_lastComplete
@@ -153,6 +171,7 @@ bool mtpFileLoader::feedPart(int64 offset, const QByteArray &bytes) {
 	const auto finished = !haveSentRequests()
 		&& (_lastComplete || (_fullSize && _nextRequestOffset >= _loadSize));
 	if (finished) {
+		_queued = false;
 		removeFromQueue();
 		if (!finalizeResult()) {
 			return false;
@@ -181,7 +200,8 @@ bool mtpFileLoader::setWebFileSizeHook(int64 size) {
 }
 
 void mtpFileLoader::startLoading() {
-	addToQueue();
+	_queued = true;
+	addToQueue(_priority);
 }
 
 void mtpFileLoader::startLoadingWithPartial(const QByteArray &data) {

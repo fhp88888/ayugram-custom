@@ -89,7 +89,10 @@ public:
 	void updateIsActive();
 
 	[[nodiscard]] bool isActive() const {
-		return !isHidden() && _isActive;
+		return !isHidden() && _isActive.current();
+	}
+	[[nodiscard]] rpl::producer<bool> isActiveChanges() const {
+		return _isActive.changes();
 	}
 	[[nodiscard]] virtual bool isActiveForTrayMenu() {
 		updateIsActive();
@@ -215,7 +218,7 @@ private:
 	object_ptr<Ui::RpWidget> _body;
 	object_ptr<Ui::RpWidget> _rightColumn = { nullptr };
 
-	bool _isActive = false;
+	rpl::variable<bool> _isActive = false;
 
 	rpl::event_stream<> _leaveEvents;
 	rpl::event_stream<> _imeCompositionStartReceived;

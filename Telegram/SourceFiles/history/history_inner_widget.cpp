@@ -971,25 +971,18 @@ void HistoryInner::preloadNearbyMedia(int visibleAreaHeight) {
 		}
 		for (const auto &block : history->blocks) {
 			const auto blocktop = historytop + block->y();
-			const auto blockbottom = blocktop + block->height();
-			if (blocktop >= range.till) {
-				break;
-			} else if (blockbottom <= range.from) {
-				continue;
-			}
 			for (const auto &message : block->messages) {
+				const auto media = message->media();
+				if (!media) {
+					continue;
+				}
 				const auto itemtop = blocktop + message->y();
-				if (itemtop >= range.till) {
-					break;
+				const auto itembottom = itemtop + message->height();
+				if (const auto mode = range.modeFor(itemtop, itembottom)) {
+					media->preloadData(*mode);
 				}
-				const auto mode = range.modeFor(
-					itemtop,
-					itemtop + message->height());
-				if (mode) {
-					if (const auto media = message->media()) {
-						media->preloadData(*mode);
-					}
-				}
+				media->setLoadPriority(
+					range.priorityFor(itemtop, itembottom));
 			}
 		}
 	};

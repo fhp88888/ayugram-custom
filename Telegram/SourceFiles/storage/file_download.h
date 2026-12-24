@@ -112,6 +112,15 @@ public:
 	void start();
 	void cancel();
 
+	virtual void setPriority(int priority) {
+	}
+	[[nodiscard]] virtual int priority() const {
+		return 0;
+	}
+	[[nodiscard]] virtual bool cloudRequestSent() const {
+		return true;
+	}
+
 	[[nodiscard]] bool loadingLocal() const {
 		return (_localStatus == LocalStatus::Loading);
 	}

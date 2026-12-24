@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
+#include "storage/download_priority.h"
+
 #include <optional>
 
 namespace Media {
@@ -26,6 +28,8 @@ struct PreloadRange {
 	int till = 0;
 	int heavyFrom = 0;
 	int heavyTill = 0;
+	int visibleTop = 0;
+	int visibleBottom = 0;
 
 	[[nodiscard]] std::optional<PreloadMode> modeFor(int top, int bottom) const {
 		if (top >= till || bottom <= from) {
@@ -34,6 +38,17 @@ struct PreloadRange {
 		return (top < heavyTill)
 			? PreloadMode::Full
 			: PreloadMode::DownloadOnly;
+	}
+
+	[[nodiscard]] int priorityFor(int top, int bottom) const {
+		namespace Priority = Storage::DownloadPriority;
+		return (bottom <= visibleTop || top >= till)
+			? Priority::kPreloadFar
+			: (top < visibleBottom)
+			? Priority::kVisible
+			: (top < heavyTill)
+			? Priority::kPreloadNear
+			: Priority::kPreloadFar;
 	}
 };
 
@@ -44,6 +59,8 @@ struct PreloadRange {
 		bottom + kPreloadScreensBelow * height,
 		top - kHeavyScreensAbove * height,
 		bottom + kHeavyScreensBelow * height,
+		top,
+		bottom,
 	};
 }
 

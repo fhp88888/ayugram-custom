@@ -94,6 +94,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_session_settings.h"
 #include "layout/layout_document_generic_preview.h"
 #include "platform/platform_overlay_widget.h"
+#include "storage/download_priority.h"
 #include "storage/file_download.h"
 #include "storage/storage_account.h"
 #include "styles/style_media_view.h"
@@ -148,7 +149,7 @@ using RecognitionCacheMap = base::flat_map<RecognitionId, RecognitionResult>;
 constexpr auto kPreloadCount = 3;
 constexpr auto kMaxZoomLevel = 7; // x8
 constexpr auto kZoomToScreenLevel = 1024;
-constexpr auto kOverlayLoaderPriority = 2;
+constexpr auto kOverlayLoaderPriority = Storage::DownloadPriority::kViewer;
 constexpr auto kSeekTimeMs = 5 * crl::time(1000);
 constexpr auto kSeekTimeMsLong = 10 * crl::time(1000);
 constexpr auto kFrameStepFallbackFps = 30.;
@@ -2781,6 +2782,7 @@ void OverlayWidget::assignMediaPointer(not_null<PhotoData*> photo) {
 		if (!_photo->hasVideo() || _photo->videoPlaybackFailed()) {
 			_photo->load(fileOrigin(), LoadFromCloudOrLocal, true);
 		}
+		_photo->setLoadPriority(Storage::DownloadPriority::kViewer);
 	}
 }
 

@@ -511,10 +511,7 @@ void MainWindow::updateGlobalMenu() {
 }
 
 void MainWindow::updateIsActive() {
-	const auto isActive = computeIsActive();
-	if (_isActive != isActive) {
-		_isActive = isActive;
-	}
+	_isActive = computeIsActive();
 }
 
 bool MainWindow::computeIsActive() const {

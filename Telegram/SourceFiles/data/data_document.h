@@ -225,6 +225,8 @@ public:
 	[[nodiscard]] bool videoThumbnailLoading() const;
 	[[nodiscard]] bool videoThumbnailFailed() const;
 	void loadVideoThumbnail(Data::FileOrigin origin);
+	void setThumbnailLoadPriority(int priority);
+	void cancelQueuedThumbnail();
 	[[nodiscard]] const ImageLocation &videoThumbnailLocation() const;
 	[[nodiscard]] int videoThumbnailByteSize() const;
 

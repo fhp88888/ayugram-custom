@@ -873,6 +873,18 @@ bool DocumentData::videoThumbnailFailed() const {
 	return (_videoThumbnail.flags & Data::CloudFile::Flag::Failed);
 }
 
+void DocumentData::setThumbnailLoadPriority(int priority) {
+	Data::SetCloudFilePriority(_thumbnail, priority);
+	Data::SetCloudFilePriority(_videoThumbnail, priority);
+}
+
+void DocumentData::cancelQueuedThumbnail() {
+	if (!activeMediaView()) {
+		Data::CancelQueuedCloudFile(_thumbnail);
+		Data::CancelQueuedCloudFile(_videoThumbnail);
+	}
+}
+
 void DocumentData::loadVideoThumbnail(Data::FileOrigin origin) {
 	const auto autoLoading = false;
 	const auto finalCheck = [=] {

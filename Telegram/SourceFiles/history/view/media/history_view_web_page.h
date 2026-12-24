@@ -104,6 +104,7 @@ public:
 	bool hasHeavyPart() const override;
 	void unloadHeavyPart() override;
 	void preloadData(MediaPreloadMode mode) const override;
+	void setLoadPriority(int priority) const override;
 
 	~WebPage();
 

@@ -10,6 +10,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_file_origin.h"
 #include "data/data_session.h"
 #include "storage/cache/storage_cache_database.h"
+#include "storage/download_priority.h"
 #include "storage/file_download.h"
 #include "ui/image/image.h"
 #include "main/main_session.h"
@@ -158,6 +159,24 @@ void CloudImage::setToActive(
 			? Image::Empty()->original()
 			: std::move(image);
 		session->notifyDownloaderTaskFinished();
+	}
+}
+
+void SetCloudFilePriority(CloudFile &file, int priority) {
+	const auto loader = file.loader.get();
+	if (loader
+		&& loader->priority() != Storage::DownloadPriority::kViewer) {
+		loader->setPriority(priority);
+	}
+}
+
+void CancelQueuedCloudFile(CloudFile &file) {
+	const auto loader = file.loader.get();
+	if (loader
+		&& loader->priority() < Storage::DownloadPriority::kDefault
+		&& !loader->cloudRequestSent()) {
+		loader->cancel();
+		file.flags &= ~CloudFile::Flag::Cancelled;
 	}
 }
 

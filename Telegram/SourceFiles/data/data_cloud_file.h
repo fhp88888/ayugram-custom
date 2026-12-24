@@ -84,6 +84,9 @@ private:
 
 };
 
+void SetCloudFilePriority(CloudFile &file, int priority);
+void CancelQueuedCloudFile(CloudFile &file);
+
 void UpdateCloudFile(
 	CloudFile &file,
 	const ImageWithLocation &data,

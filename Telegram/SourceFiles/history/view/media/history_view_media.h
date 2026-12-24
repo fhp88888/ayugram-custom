@@ -389,6 +389,7 @@ public:
 	virtual void preloadData(
 			MediaPreloadMode mode = MediaPreloadMode::Full) const {
 	}
+	virtual void setLoadPriority(int priority) const;
 	virtual bool hasHeavyPart() const {
 		return false;
 	}

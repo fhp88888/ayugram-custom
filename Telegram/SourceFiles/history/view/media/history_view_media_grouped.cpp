@@ -919,6 +919,12 @@ void GroupedMedia::preloadData(MediaPreloadMode mode) const {
 	}
 }
 
+void GroupedMedia::setLoadPriority(int priority) const {
+	for (const auto &part : _parts) {
+		part.content->setLoadPriority(priority);
+	}
+}
+
 bool GroupedMedia::hasHeavyPart() const {
 	for (const auto &part : _parts) {
 		if (!part.cache.isNull() || part.content->hasHeavyPart()) {

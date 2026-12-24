@@ -1828,6 +1828,13 @@ void Gif::preloadData(MediaPreloadMode mode) const {
 	}
 }
 
+void Gif::setLoadPriority(int priority) const {
+	File::setLoadPriority(priority);
+	if (_videoCover) {
+		_videoCover->setLoadPriority(priority);
+	}
+}
+
 void Gif::togglePollingStory(bool enabled) const {
 	if (!_storyId || _pollingStory == enabled) {
 		return;

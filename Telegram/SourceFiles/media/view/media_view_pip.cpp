@@ -15,6 +15,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "media/view/media_view_pip_raster.h"
 #include "media/audio/media_audio.h"
 #include "data/data_document.h"
+#include "storage/download_priority.h"
 #include "data/data_document_media.h"
 #include "data/data_file_origin.h"
 #include "data/data_session.h"
@@ -50,7 +51,7 @@ namespace Media {
 namespace View {
 namespace {
 
-constexpr auto kPipLoaderPriority = 2;
+constexpr auto kPipLoaderPriority = Storage::DownloadPriority::kViewer;
 constexpr auto kMsInSecond = 1000;
 
 [[nodiscard]] QRect ScreenFromPosition(QPoint point) {

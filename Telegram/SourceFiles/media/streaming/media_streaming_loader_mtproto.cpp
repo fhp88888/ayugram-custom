@@ -117,7 +117,7 @@ void LoaderMtproto::setPriority(int priority) {
 		return;
 	}
 	_priority = priority;
-	if (haveSentRequests()) {
+	if (haveSentRequests() || readyToRequest()) {
 		addToQueueWithPriority();
 	}
 }

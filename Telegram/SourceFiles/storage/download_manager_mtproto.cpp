@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "storage/download_manager_mtproto.h"
 
+#include "storage/download_priority.h"
 #include "mtproto/facade.h"
 #include "mtproto/mtproto_auth_key.h"
 #include "mtproto/mtproto_response.h"
@@ -36,7 +37,11 @@ constexpr auto kBadRequestDurationThreshold = 4 * crl::time(1000);  // 4s, 请�
 constexpr auto kSlowSessionEvictTimeout = 30 * crl::time(1000);  // 30s, 慢速 session 淘汰检查间隔
 constexpr auto kSlowSessionMinRequests = 3;  // 参与慢速判定的最少请求数, 避免小样本误判
 constexpr auto kSlowSessionMinDuration = crl::time(1000);  // 1s, 参与慢速判定的最短存活时间, 新 session 不参与淘汰
+constexpr auto kSlowSessionMinAverageDuration = crl::time(1000);
+constexpr auto kSlowSessionMinCandidates = 3;
+constexpr auto kSlowSessionMedianDivisor = 3;
 constexpr auto kHighPriorityPartsBeforeFair = 3;
+constexpr auto kBackgroundAmountWhileUrgent = 16 * kDownloadPartSize;
 constexpr auto kBlockedLogInterval = crl::time(1000);
 
 // Each (session remove by timeouts) we wait for time:
@@ -50,11 +55,17 @@ void DownloadManagerMtproto::Queue::enqueue(
 		not_null<Task*> task,
 		int priority) {
 	const auto now = ranges::find(_tasks, task, &Enqueued::task);
-	if (now != end(_tasks) && now->priority == priority) {
+	if (now != end(_tasks)
+		&& (now->priority == priority
+			|| (priority == DownloadPriority::kDefault
+				&& now->priority == DownloadPriority::kDefaultAged))) {
 		return;
 	}
+	const auto newestFirst = (priority == DownloadPriority::kDefault);
 	const auto position = ranges::find_if(_tasks, [&](const Enqueued &task) {
-		return task.priority <= priority;
+		return newestFirst
+			? (task.priority <= priority)
+			: (task.priority < priority);
 	}) - begin(_tasks);
 	const auto i = [&] {
 		if (now != end(_tasks)) {
@@ -77,13 +88,15 @@ void DownloadManagerMtproto::Queue::remove(not_null<Task*> task) {
 }
 
 void DownloadManagerMtproto::Queue::resetGeneration() {
-	const auto from = ranges::find(_tasks, 0, &Enqueued::priority);
+	const auto from = ranges::find(
+		_tasks,
+		DownloadPriority::kDefault,
+		&Enqueued::priority);
 	for (auto &task : ranges::make_subrange(from, end(_tasks))) {
-		if (task.priority) {
-			Assert(task.priority == -1);
+		if (task.priority != DownloadPriority::kDefault) {
 			break;
 		}
-		task.priority = -1;
+		task.priority = DownloadPriority::kDefaultAged;
 	}
 }
 
@@ -129,7 +142,20 @@ auto DownloadManagerMtproto::Queue::takeNextTask(bool onlyHighestPriority)
 	return (first != till) ? takeTask(first - begin(_tasks)) : nullptr;
 }
 
-auto DownloadManagerMtproto::Queue::takeNextLowerPriorityTask()
+bool DownloadManagerMtproto::Queue::hasActiveUrgentTask() const {
+	for (const auto &enqueued : _tasks) {
+		if (enqueued.priority <= DownloadPriority::kDefault) {
+			break;
+		} else if (enqueued.task->readyToRequest()
+			|| enqueued.task->oldestRequestTime()) {
+			return true;
+		}
+	}
+	return false;
+}
+
+auto DownloadManagerMtproto::Queue::takeNextLowerPriorityTask(
+	bool allowBackground)
 -> Task* {
 	if (_tasks.empty()) {
 		return nullptr;
@@ -144,10 +170,15 @@ auto DownloadManagerMtproto::Queue::takeNextLowerPriorityTask()
 	const auto readyToRequest = [&](const Enqueued &enqueued) {
 		return enqueued.task->readyToRequest();
 	};
+	const auto till = allowBackground
+		? end(_tasks)
+		: ranges::find_if(_tasks, [](const Enqueued &enqueued) {
+			return enqueued.priority <= DownloadPriority::kDefault;
+		});
 	const auto first = ranges::find_if(
-		ranges::make_subrange(from, end(_tasks)),
+		ranges::make_subrange(from, till),
 		readyToRequest);
-	return (first != end(_tasks)) ? takeTask(first - begin(_tasks)) : nullptr;
+	return (first != till) ? takeTask(first - begin(_tasks)) : nullptr;
 }
 
 auto DownloadManagerMtproto::Queue::takeTask(int index) -> Task* {
@@ -271,7 +302,7 @@ bool DownloadManagerMtproto::trySendNextPart(MTP::DcId dcId, Queue &queue) {
 	if (onlyHighestPriority
 		&& balanceData.highPriorityPartsSinceFair
 			>= kHighPriorityPartsBeforeFair) {
-		if (const auto task = queue.takeNextLowerPriorityTask()) {
+		if (const auto task = queue.takeNextLowerPriorityTask(true)) {
 			balanceData.highPriorityPartsSinceFair = 0;
 			task->loadPart(bestIndex);
 			return true;
@@ -287,7 +318,16 @@ bool DownloadManagerMtproto::trySendNextPart(MTP::DcId dcId, Queue &queue) {
 		return true;
 	}
 	if (onlyHighestPriority) {
-		if (const auto task = queue.takeNextLowerPriorityTask()) {
+		// Streams request only a few parts ahead, so they are often not
+		// ready for a moment while they still wait for the sent parts.
+		// If background tasks fill all the session windows meanwhile,
+		// each next streaming part waits behind megabytes of their data
+		// and the playback stalls, so we limit background tasks for as
+		// long as there is some urgent task with work in progress.
+		const auto allowBackground = !queue.hasActiveUrgentTask()
+			|| (balanceData.totalRequested < kBackgroundAmountWhileUrgent);
+		if (const auto task = queue.takeNextLowerPriorityTask(
+				allowBackground)) {
 			balanceData.highPriorityPartsSinceFair = 0;
 			task->loadPart(bestIndex);
 			return true;
@@ -435,6 +475,7 @@ void DownloadManagerMtproto::requestBytesDownloaded(
 		MTP::DcId dcId,
 		int index,
 		int bytes,
+		int amountAtRequestStart,
 		crl::time duration) {
 	if (bytes <= 0 || duration <= 0) {
 		return;
@@ -445,6 +486,7 @@ void DownloadManagerMtproto::requestBytesDownloaded(
 	}
 	auto &data = i->second.sessions[index];
 	data.downloadedBytes += bytes;
+	data.downloadedInFlightParts += amountAtRequestStart / kDownloadPartSize;
 	++data.downloadedRequests;
 	data.downloadedDuration += duration;
 	const auto bytesPerSecond = data.downloadedDuration
@@ -457,6 +499,16 @@ void DownloadManagerMtproto::requestBytesDownloaded(
 		).arg(data.downloadedRequests
 		).arg(data.downloadedDuration
 		).arg(bytesPerSecond));
+}
+
+void DownloadManagerMtproto::requestThrottled(MTP::DcId dcId) {
+	const auto i = _balanceData.find(dcId);
+	if (i == end(_balanceData)) {
+		return;
+	}
+	for (auto &session : i->second.sessions) {
+		session.successes = 0;
+	}
 }
 
 int DownloadManagerMtproto::chooseSessionIndex(
@@ -497,6 +549,7 @@ void DownloadManagerMtproto::evictSlowSessions(MTP::DcId dcId) {
 	struct Candidate {
 		int index = 0;
 		uint64 speed = 0;
+		crl::time averageDuration = 0;
 	};
 
 	const auto i = _balanceData.find(dcId);
@@ -504,46 +557,48 @@ void DownloadManagerMtproto::evictSlowSessions(MTP::DcId dcId) {
 		return;
 	}
 	auto &dc = i->second;
-	if (dc.sessions.size() <= kStartSessionsCount) {
-		return;
-	}
+
+	// A request that was sent with N parts in flight waits for all of them,
+	// so its duration alone makes the busiest session look the slowest one.
+	// We estimate throughput as (parts in flight / duration) and evict only
+	// a session that is both slow to respond and far below the median one.
+	// Counters are reset on each check, so only recent requests matter.
 	auto candidates = std::vector<Candidate>();
 	for (auto index = 0; index != int(dc.sessions.size()); ++index) {
-		const auto &session = dc.sessions[index];
+		auto &session = dc.sessions[index];
+		const auto parts = base::take(session.downloadedInFlightParts);
+		const auto requests = base::take(session.downloadedRequests);
+		const auto duration = base::take(session.downloadedDuration);
+		session.downloadedBytes = 0;
 		if (session.draining
-			|| session.downloadedRequests < kSlowSessionMinRequests
-			|| session.downloadedDuration < kSlowSessionMinDuration) {
+			|| requests < kSlowSessionMinRequests
+			|| duration < kSlowSessionMinDuration) {
 			continue;
 		}
 		candidates.push_back({
 			.index = index,
-			.speed = session.downloadedBytes * crl::time(1000)
-				/ session.downloadedDuration,
+			.speed = parts * kDownloadPartSize * 1000 / uint64(duration),
+			.averageDuration = duration / crl::time(requests),
 		});
 	}
-	if (candidates.empty()) {
+	if (candidates.size() < kSlowSessionMinCandidates) {
 		return;
 	}
 	ranges::sort(candidates, ranges::less(), &Candidate::speed);
-	const auto removeLimit = std::min(
-		int(candidates.size()) / 4,
-		int(dc.sessions.size()) - kStartSessionsCount);
-	for (auto j = 0; j != removeLimit; ++j) {
-		const auto index = candidates[j].index;
-		if (dc.sessions.size() <= kStartSessionsCount) {
-			break;
-		}
-		const auto &session = dc.sessions[index];
-		DEBUG_LOG(("Download (%1,%2) evicting slow session, "
-			"bytes: %3, requests: %4, duration: %5, speed: %6"
-			).arg(dcId
-			).arg(index
-			).arg(session.downloadedBytes
-			).arg(session.downloadedRequests
-			).arg(session.downloadedDuration
-			).arg(candidates[j].speed));
-		removeSession(dcId, index);
+	const auto median = candidates[candidates.size() / 2].speed;
+	const auto &slowest = candidates.front();
+	if (slowest.averageDuration < kSlowSessionMinAverageDuration
+		|| slowest.speed * kSlowSessionMedianDivisor >= median) {
+		return;
 	}
+	DEBUG_LOG(("Download (%1,%2) evicting slow session, "
+		"speed: %3, median: %4, average duration: %5"
+		).arg(dcId
+		).arg(slowest.index
+		).arg(slowest.speed
+		).arg(median
+		).arg(slowest.averageDuration));
+	removeSession(dcId, slowest.index);
 }
 
 void DownloadManagerMtproto::sessionTimedOut(MTP::DcId dcId, int index) {
@@ -891,6 +946,7 @@ void DownloadMtprotoTask::normalPartLoaded(
 			dcId,
 			requestData.sessionIndex,
 			bytes.size(),
+			requestData.requestedInSession,
 			requestData.duration);
 		partLoaded(requestData.offset, bytes);
 	});
@@ -914,6 +970,7 @@ void DownloadMtprotoTask::webPartLoaded(
 				dcId,
 				requestData.sessionIndex,
 				bytes.size(),
+				requestData.requestedInSession,
 				requestData.duration);
 			partLoaded(requestData.offset, bytes);
 		}
@@ -987,6 +1044,7 @@ void DownloadMtprotoTask::cdnPartLoaded(const MTPupload_CdnFile &result, mtpRequ
 				dcId,
 				requestData.sessionIndex,
 				decryptInPlace.size(),
+				requestData.requestedInSession,
 				requestData.duration);
 			partLoaded(requestData.offset, decryptInPlace);
 		} return;
@@ -1056,6 +1114,7 @@ void DownloadMtprotoTask::getCdnFileHashesDone(
 				dcId(),
 				uncheckedData.sessionIndex,
 				goodBytes.size(),
+				uncheckedData.requestedInSession,
 				uncheckedData.duration);
 			if (!feedPart(goodOffset, goodBytes) || !weak) {
 				return;
@@ -1094,6 +1153,7 @@ void DownloadMtprotoTask::placeSentRequest(
 
 	i->second.requestedInSession = amount;
 	i->second.sent = crl::now();
+	i->second.throttled = false;
 
 	Ensures(ok1 && ok2);
 }
@@ -1104,7 +1164,10 @@ void DownloadMtprotoTask::subscribeToNonPremiumLimit() {
 	}
 	_owner->api().instance().nonPremiumDelayedRequests(
 	) | rpl::on_next([=](mtpRequestId id) {
-		if (_sentRequests.contains(id)) {
+		const auto i = _sentRequests.find(id);
+		if (i != end(_sentRequests)) {
+			i->second.throttled = true;
+			_owner->requestThrottled(dcId());
 			if (const auto documentId = objectId()) {
 				const auto type = v::get<StorageFileLocation>(
 					_location.data).type();
@@ -1127,7 +1190,7 @@ auto DownloadMtprotoTask::finishSentRequest(
 		_cdnHashesRequestId = 0;
 	}
 	auto result = it->second;
-	result.duration = crl::now() - result.sent;
+	result.duration = result.throttled ? 0 : (crl::now() - result.sent);
 	_owner->changeRequestedAmount(
 		dcId(),
 		result.sessionIndex,
@@ -1139,7 +1202,7 @@ auto DownloadMtprotoTask::finishSentRequest(
 		_nonPremiumLimitSubscription.destroy();
 	}
 
-	if (reason == FinishRequestReason::Success) {
+	if (reason == FinishRequestReason::Success && !result.throttled) {
 		_owner->requestSucceeded(
 			dcId(),
 			result.sessionIndex,

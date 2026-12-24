@@ -26,6 +26,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_session.h"
 #include "media/audio/media_audio.h"
 #include "media/player/media_player_instance.h"
+#include "media/media_common.h"
 #include "media/streaming/media_streaming_instance.h"
 #include "media/streaming/media_streaming_player.h"
 #include "storage/localstorage.h"
@@ -68,6 +69,10 @@ TextParseOptions _documentNameOptions = {
 constexpr auto kMaxInlineArea = 1280 * 720;
 constexpr auto kStoryRatio = 1.46;
 constexpr auto kMediaPreviewSpeed = 2.;
+constexpr auto kMediaPreviewQuality = 480;
+constexpr auto kMediaPreviewLoadInAdvance = 10 * crl::time(1000);
+constexpr auto kStreamingRetryDelay = 3 * crl::time(1000);
+constexpr auto kStreamingRetriesLimit = 5;
 constexpr auto kAutoRevealSpoilerDelay = crl::time(1000);
 constexpr auto kAutoRevealSpoilerCheckInterval = crl::time(100);
 constexpr auto kAutoRevealSpoilerPaintTolerance = crl::time(250);
@@ -535,6 +540,14 @@ void Photo::preloadData(Media::PreloadMode mode) {
 	}
 }
 
+void Photo::setLoadPriority(int priority) {
+	_data->setLoadPriority(priority);
+}
+
+void Photo::cancelQueuedPreload() {
+	_data->cancelQueuedPreload();
+}
+
 void Photo::ensureDataMediaCreated() const {
 	if (_dataMedia) {
 		return;
@@ -596,6 +609,10 @@ Video::Video(
 , _data(video)
 , _videoCover(LookupVideoCover(video, parent))
 , _autoplay(std::move(options.autoplay))
+, _streamingRetryTimer([=] {
+	_streamed = nullptr;
+	delegate->repaintItem(this);
+})
 , _duration(Ui::FormatDurationText(_data->duration() / 1000))
 , _spoiler((options.spoiler || parent->isMediaSensitive())
 	? std::make_unique<Ui::SpoilerAnimation>([=] {
@@ -669,10 +686,9 @@ void Video::paint(
 		&& !_spoiler
 		&& delegate()->autoplayVideoAllowed(this);
 	if (autoplay) {
-		checkStreaming(context->paused);
-	} else if (_streamed || _streamingFailed) {
-		_streamed = nullptr;
-		_streamingFailed = false;
+		checkStreaming();
+	} else if (_streamed) {
+		clearAutoplay();
 	}
 	const auto animating = _streamed
 		&& _streamed->player().ready()
@@ -825,10 +841,28 @@ void Video::preloadData(Media::PreloadMode mode) {
 	if (mode == Media::PreloadMode::Full) {
 		ensureDataMediaCreated();
 	} else if (_videoCover) {
-		_videoCover->load(Data::PhotoSize::Large, parent()->fullId());
+		_videoCover->load(
+			Data::PhotoSize::Large,
+			parent()->fullId(),
+			LoadFromCloudOrLocal,
+			true);
 	} else {
 		_data->loadThumbnail(parent()->fullId());
 	}
+}
+
+void Video::setLoadPriority(int priority) {
+	if (_videoCover) {
+		_videoCover->setLoadPriority(priority);
+	}
+	_data->setThumbnailLoadPriority(priority);
+}
+
+void Video::cancelQueuedPreload() {
+	if (_videoCover) {
+		_videoCover->cancelQueuedPreload();
+	}
+	_data->cancelQueuedThumbnail();
 }
 
 void Video::ensureDataMediaCreated() const {
@@ -838,7 +872,11 @@ void Video::ensureDataMediaCreated() const {
 	_dataMedia = _data->createMediaView();
 	if (_videoCover) {
 		_videoCoverMedia = _videoCover->createMediaView();
-		_videoCover->load(Data::PhotoSize::Large, parent()->fullId());
+		_videoCover->load(
+			Data::PhotoSize::Large,
+			parent()->fullId(),
+			LoadFromCloudOrLocal,
+			true);
 	} else {
 		_dataMedia->goodThumbnailWanted();
 		_dataMedia->thumbnailWanted(parent()->fullId());
@@ -864,9 +902,8 @@ void Video::maybeClearSensitiveSpoiler() {
 }
 
 void Video::itemDataChanged() {
-	if (_streamingFailed) {
-		_streamed = nullptr;
-		_streamingFailed = false;
+	if (_streamed && _streamed->failed()) {
+		clearAutoplay();
 	}
 	const auto pinned = _storyShowPinned && parent()->isPinned();
 	const auto hidden = _storyShowHidden && !parent()->storyInProfile();
@@ -880,11 +917,13 @@ void Video::itemDataChanged() {
 void Video::clearHeavyPart() {
 	clearAutoplay();
 	_dataMedia = nullptr;
+	_videoCoverMedia = nullptr;
 }
 
 void Video::clearAutoplay() {
 	_streamed = nullptr;
-	_streamingFailed = false;
+	_streamingRetryTimer.cancel();
+	_streamingRetries = 0;
 }
 
 void Video::setPosition(int32 position) {
@@ -894,10 +933,13 @@ void Video::setPosition(int32 position) {
 	}
 }
 
-void Video::checkStreaming(bool paused) {
-	if (!_streamed && !_streamingFailed) {
+void Video::checkStreaming() {
+	if (!_streamed) {
+		const auto quality = Media::VideoQuality{
+			.height = uint32(kMediaPreviewQuality),
+		};
 		const auto shared = _data->owner().streaming().sharedDocument(
-			_data,
+			_data->chooseQuality(getItem(), quality),
 			getItem()->fullId());
 		if (!shared) {
 			return;
@@ -909,16 +951,13 @@ void Video::checkStreaming(bool paused) {
 		) | rpl::on_next_error([=](Media::Streaming::Update &&update) {
 			delegate()->repaintItem(this);
 		}, [=](Media::Streaming::Error &&error) {
-			_streamingFailed = true;
 			delegate()->repaintItem(this);
 		}, _streamed->lifetime());
 	}
-	if (!_streamed || _streamed->failed() || _streamed->playerLocked()) {
+	if (_streamed->failed()) {
+		scheduleStreamingRetry();
 		return;
-	} else if (paused) {
-		if (_streamed->active() && !_streamed->paused()) {
-			_streamed->pause();
-		}
+	} else if (_streamed->playerLocked()) {
 		return;
 	} else if (_streamed->paused()) {
 		_streamed->resume();
@@ -927,12 +966,23 @@ void Video::checkStreaming(bool paused) {
 		auto options = Media::Streaming::PlaybackOptions();
 		options.mode = Media::Streaming::Mode::Video;
 		options.speed = kMediaPreviewSpeed;
+		options.loadInAdvance = kMediaPreviewLoadInAdvance;
 		options.loop = true;
 		options.waitForMarkAsShown = true;
 		_streamed->play(options);
 	} else {
 		_streamed->setSpeed(kMediaPreviewSpeed);
 	}
+}
+
+void Video::scheduleStreamingRetry() {
+	if (_streamingRetryTimer.isActive()
+		|| (_streamed->failed() != Media::Streaming::Error::LoadFailed)
+		|| (_streamingRetries >= kStreamingRetriesLimit)) {
+		return;
+	}
+	++_streamingRetries;
+	_streamingRetryTimer.callOnce(kStreamingRetryDelay);
 }
 
 float64 Video::dataProgress() const {
@@ -2600,6 +2650,14 @@ void Gif::preloadData(Media::PreloadMode mode) {
 	} else {
 		_data->loadThumbnail(parent()->fullId());
 	}
+}
+
+void Gif::setLoadPriority(int priority) {
+	_data->setThumbnailLoadPriority(priority);
+}
+
+void Gif::cancelQueuedPreload() {
+	_data->cancelQueuedThumbnail();
 }
 
 void Gif::ensureDataMediaCreated() const {

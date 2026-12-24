@@ -55,6 +55,10 @@ public:
 	Data::FileOrigin fileOrigin() const override;
 	uint64 objId() const override;
 
+	void setPriority(int priority) override;
+	int priority() const override;
+	bool cloudRequestSent() const override;
+
 private:
 	Storage::Cache::Key cacheKey() const override;
 	std::optional<MediaKey> fileLocationKey() const override;
@@ -69,6 +73,8 @@ private:
 	bool setWebFileSizeHook(int64 size) override;
 
 	bool _lastComplete = false;
+	bool _queued = false;
+	int _priority = 0;
 	int64 _nextRequestOffset = 0;
 
 };

@@ -19,6 +19,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "media/streaming/media_streaming_loader_local.h"
 #include "media/streaming/media_streaming_loader_mtproto.h"
 #include "storage/storage_account.h"
+#include "storage/download_priority.h"
 #include "storage/file_download.h"
 #include "core/application.h"
 
@@ -188,6 +189,37 @@ bool PhotoData::failed(PhotoSize size) const {
 
 void PhotoData::clearFailed(PhotoSize size) {
 	_images[validSizeIndex(size)].flags &= ~Data::CloudFile::Flag::Failed;
+}
+
+void PhotoData::setLoadPriority(int priority) {
+	for (auto &image : _images) {
+		if (image.loader) {
+			Data::SetCloudFilePriority(
+				image,
+				(fullLoadRequestedByUser(image)
+					? std::max(priority, Storage::DownloadPriority::kDefault)
+					: priority));
+		}
+	}
+}
+
+void PhotoData::cancelQueuedPreload() {
+	if (activeMediaView()) {
+		return;
+	}
+	for (auto &image : _images) {
+		if (image.loader && !fullLoadRequestedByUser(image)) {
+			Data::CancelQueuedCloudFile(image);
+		}
+	}
+}
+
+bool PhotoData::fullLoadRequestedByUser(const Data::CloudFile &file) const {
+	Expects(file.loader != nullptr);
+
+	return (&file == &_images[PhotoSizeIndex(PhotoSize::Large)])
+		&& !file.loader->autoLoading()
+		&& (file.loader->loadSize() >= file.byteSize);
 }
 
 const ImageLocation &PhotoData::location(PhotoSize size) const {

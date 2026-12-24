@@ -80,6 +80,10 @@ public:
 	}
 	virtual void preloadData(Media::PreloadMode mode) {
 	}
+	virtual void setLoadPriority(int priority) {
+	}
+	virtual void cancelQueuedPreload() {
+	}
 	virtual void clearHeavyPart() {
 	}
 	virtual void clearAutoplay() {
@@ -233,6 +237,8 @@ public:
 
 	void itemDataChanged() override;
 	void preloadData(Media::PreloadMode mode) override;
+	void setLoadPriority(int priority) override;
+	void cancelQueuedPreload() override;
 	void clearHeavyPart() override;
 
 	void maybeClearSensitiveSpoiler() override;
@@ -283,6 +289,8 @@ public:
 		StateRequest request) const override;
 
 	void preloadData(Media::PreloadMode mode) override;
+	void setLoadPriority(int priority) override;
+	void cancelQueuedPreload() override;
 	void clearHeavyPart() override;
 	void setPosition(int32 position) override;
 
@@ -347,6 +355,8 @@ public:
 
 	void itemDataChanged() override;
 	void preloadData(Media::PreloadMode mode) override;
+	void setLoadPriority(int priority) override;
+	void cancelQueuedPreload() override;
 	void clearHeavyPart() override;
 	void clearAutoplay() override;
 	void clearSpoiler() override;
@@ -361,7 +371,8 @@ protected:
 	bool iconAnimated() const override;
 
 private:
-	void checkStreaming(bool paused);
+	void checkStreaming();
+	void scheduleStreamingRetry();
 	void ensureDataMediaCreated() const;
 	void updateStatusText();
 
@@ -372,7 +383,8 @@ private:
 	StatusText _status;
 	std::unique_ptr<Media::Streaming::Instance> _streamed;
 	Fn<bool()> _autoplay;
-	bool _streamingFailed = false;
+	base::Timer _streamingRetryTimer;
+	int _streamingRetries = 0;
 
 	QString _duration;
 	std::unique_ptr<Ui::SpoilerAnimation> _spoiler;

@@ -58,7 +58,9 @@ public:
 		MTP::DcId dcId,
 		int index,
 		int bytes,
+		int amountAtRequestStart,
 		crl::time duration);
+	void requestThrottled(MTP::DcId dcId);
 	void checkSendNextAfterSuccess(MTP::DcId dcId);
 	[[nodiscard]] int chooseSessionIndex(
 		MTP::DcId dcId,
@@ -81,7 +83,8 @@ private:
 		[[nodiscard]] int readyTasksCount() const;
 		[[nodiscard]] crl::time oldestRequestTime() const;
 		[[nodiscard]] Task *takeNextTask(bool onlyHighestPriority);
-		[[nodiscard]] Task *takeNextLowerPriorityTask();
+		[[nodiscard]] Task *takeNextLowerPriorityTask(bool allowBackground);
+		[[nodiscard]] bool hasActiveUrgentTask() const;
 		void removeSession(int index);
 
 	private:
@@ -101,6 +104,7 @@ private:
 		int successes = 0; // Since last timeout in this dc in any session.
 		int maxWaitedAmount = 0;
 		uint64 downloadedBytes = 0;
+		uint64 downloadedInFlightParts = 0;
 		uint64 downloadedRequests = 0;
 		crl::time downloadedDuration = 0;
 		bool draining = false;
@@ -209,6 +213,7 @@ private:
 		int requestedInSession = 0;
 		crl::time sent = 0;
 		crl::time duration = 0;
+		bool throttled = false;
 
 		inline bool operator<(const RequestData &other) const {
 			return offset < other.offset;

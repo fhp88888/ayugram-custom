@@ -106,6 +106,7 @@ public:
 	void checkAnimation() override;
 	void preloadData(
 		MediaPreloadMode mode = MediaPreloadMode::Full) const override;
+	void setLoadPriority(int priority) const override;
 	bool hasHeavyPart() const override;
 	void unloadHeavyPart() override;
 

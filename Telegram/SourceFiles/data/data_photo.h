@@ -130,6 +130,8 @@ public:
 	[[nodiscard]] bool loading(Data::PhotoSize size) const;
 	[[nodiscard]] bool failed(Data::PhotoSize size) const;
 	void clearFailed(Data::PhotoSize size);
+	void setLoadPriority(int priority);
+	void cancelQueuedPreload();
 	void load(
 		Data::PhotoSize size,
 		Data::FileOrigin origin,
@@ -179,6 +181,8 @@ public:
 	}
 
 private:
+	[[nodiscard]] bool fullLoadRequestedByUser(
+		const Data::CloudFile &file) const;
 	[[nodiscard]] Data::CloudFile &videoFile(Data::PhotoSize size);
 	[[nodiscard]] const Data::CloudFile &videoFile(
 		Data::PhotoSize size) const;

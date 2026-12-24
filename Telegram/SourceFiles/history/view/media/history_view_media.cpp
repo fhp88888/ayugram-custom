@@ -18,6 +18,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/media/history_view_sticker.h"
 #include "storage/storage_shared_media.h"
 #include "data/data_document.h"
+#include "data/data_photo.h"
 #include "data/data_session.h"
 #include "data/data_web_page.h"
 #include "lang/lang_keys.h"
@@ -218,6 +219,15 @@ SelectedQuote Media::selectedQuote(TextSelection selection) const {
 
 QSize Media::countCurrentSize(int newWidth) {
 	return QSize(qMin(newWidth, maxWidth()), minHeight());
+}
+
+void Media::setLoadPriority(int priority) const {
+	if (const auto photo = getPhoto()) {
+		photo->setLoadPriority(priority);
+	}
+	if (const auto document = getDocument()) {
+		document->setThumbnailLoadPriority(priority);
+	}
 }
 
 bool Media::hasPurchasedTag() const {

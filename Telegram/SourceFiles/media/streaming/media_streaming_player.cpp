@@ -570,7 +570,12 @@ void Player::savePreviousReceivedTill(
 }
 
 crl::time Player::loadInAdvanceFor() const {
-	return _remoteLoader ? kLoadInAdvanceForRemote : kLoadInAdvanceForLocal;
+	const auto full = _remoteLoader
+		? kLoadInAdvanceForRemote
+		: kLoadInAdvanceForLocal;
+	return _options.loadInAdvance
+		? std::clamp(_options.loadInAdvance, kBufferFor, full)
+		: full;
 }
 
 crl::time Player::computeTotalDuration() const {

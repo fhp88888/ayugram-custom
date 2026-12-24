@@ -1227,23 +1227,20 @@ void ListWidget::preloadNearbyMedia() {
 	if (_items.empty() || _visibleTop >= _visibleBottom) {
 		return;
 	}
-	const auto visibleHeight = _visibleBottom - _visibleTop;
-	const auto from = _visibleTop;
-	const auto heavyTill = _visibleBottom
-		+ kHeavyPartsScreensBelow * visibleHeight;
-	const auto preloadTill = _visibleBottom
-		+ kMediaPreloadScreensBelow * visibleHeight;
+	auto range = ::Media::ComputePreloadRange(_visibleTop, _visibleBottom);
+	range.till = _visibleBottom
+		+ kMediaPreloadScreensBelow * (_visibleBottom - _visibleTop);
 	for (const auto &view : _items) {
-		const auto top = itemTop(view);
-		if (top >= preloadTill) {
-			break;
-		} else if (top + view->height() <= from) {
+		const auto media = view->media();
+		if (!media) {
 			continue;
-		} else if (const auto media = view->media()) {
-			media->preloadData((top < heavyTill)
-				? MediaPreloadMode::Full
-				: MediaPreloadMode::DownloadOnly);
 		}
+		const auto top = itemTop(view);
+		const auto bottom = top + view->height();
+		if (const auto mode = range.modeFor(top, bottom)) {
+			media->preloadData(*mode);
+		}
+		media->setLoadPriority(range.priorityFor(top, bottom));
 	}
 }
 

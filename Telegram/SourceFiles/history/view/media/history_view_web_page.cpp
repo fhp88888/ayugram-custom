@@ -937,6 +937,15 @@ void WebPage::preloadData(MediaPreloadMode mode) const {
 	}
 }
 
+void WebPage::setLoadPriority(int priority) const {
+	if (_attach) {
+		_attach->setLoadPriority(priority);
+	}
+	if (_data->photo) {
+		_data->photo->setLoadPriority(priority);
+	}
+}
+
 void WebPage::draw(Painter &p, const PaintContext &context) const {
 	if (width() < rect::m::sum::h(st::msgPadding) + 1) {
 		return;

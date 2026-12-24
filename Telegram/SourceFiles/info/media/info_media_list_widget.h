@@ -308,6 +308,7 @@ private:
 	void checkMoveToOtherViewer();
 	void refreshAutoplayVideos();
 	void preloadNearbyMedia();
+	void cancelQueuedPreloads();
 	void clearHeavyItems();
 
 	void setActionBoxWeak(base::weak_qptr<Ui::BoxContent> box);
@@ -334,6 +335,7 @@ private:
 	bool _heavyLayoutsInvalidated = false;
 	bool _autoplayVideosValid = false;
 	base::flat_set<not_null<const BaseLayout*>> _autoplayVideos;
+	base::flat_set<not_null<const BaseLayout*>> _preloadedLayouts;
 	std::vector<Section> _sections;
 
 	int _visibleTop = 0;
